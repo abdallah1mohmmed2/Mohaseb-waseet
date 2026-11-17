@@ -69,7 +69,8 @@ jobs:
             test/domain/calculation_engine_test.dart \
             test/accounting_scenario_test.dart \
             test/number_formatters_test.dart \
-            test/customer_messaging_service_test.dart
+            test/customer_messaging_service_test.dart \
+            test/data_integrity_bootstrap_test.dart
 
       - name: Build Android debug APK
         id: apk
