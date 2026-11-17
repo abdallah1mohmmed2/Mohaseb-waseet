@@ -47,6 +47,9 @@ class FirestoreSyncPull {
       final snapshot = await root.collection(entry.key).get();
       final rows = <Map<String, dynamic>>[];
       for (final doc in snapshot.docs) {
+        // Deletion tombstones still prove that the remote tenant is not a
+        // brand-new empty tenant; do not resurrect deleted local records.
+        hasData = true;
         final data = Map<String, dynamic>.from(doc.data());
         if (data['deleted'] == true) continue;
         data.remove('_sync');
