@@ -2,6 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:market_accounting/core/storage/sqlite_store.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,6 +19,19 @@ void main() {
   // deterministic writable directory rather than an Android platform call.
   final documentsDirectory =
       Directory.systemTemp.createTempSync('mohaseb_accounting_tests_');
+  var testDatabaseCounter = 0;
+  setUp(() async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    await SqliteStore.instance.openPersistentDatabase(
+      '${documentsDirectory.path}/accounting_${testDatabaseCounter++}.sqlite',
+      reset: true,
+    );
+  });
+  tearDown(() async {
+    await SqliteStore.instance.close();
+  });
+
   setUpAll(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
