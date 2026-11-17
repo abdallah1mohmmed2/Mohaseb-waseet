@@ -45,8 +45,12 @@ class SyncRuntime {
     _coordinator = coordinator;
     SyncHooks.onCommit = queueLocalSnapshot;
     await engine.outbox.recoverStaleProcessing();
-    // Queue only after the correct tenant's storage has been loaded.
-    await queueLocalSnapshot();
+    // A downloaded remote already has authoritative records. Re-queueing
+    // every local record on startup could overwrite a newer remote version
+    // or resurrect records deleted on another device.
+    if (!remote.hasData) {
+      await queueLocalSnapshot();
+    }
     coordinator.start();
     await coordinator.runNow();
   }
