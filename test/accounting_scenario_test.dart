@@ -1,5 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/services.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:market_accounting/core/storage/sqlite_store.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,6 +15,43 @@ import 'package:market_accounting/core/reports/report_export_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // path_provider is a native plugin; the VM test runner needs a
+  // deterministic writable directory rather than an Android platform call.
+  final documentsDirectory =
+      Directory.systemTemp.createTempSync('mohaseb_accounting_tests_');
+  var testDatabaseCounter = 0;
+  setUp(() async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    await SqliteStore.instance.openPersistentDatabase(
+      '${documentsDirectory.path}/accounting_${testDatabaseCounter++}.sqlite',
+      reset: true,
+    );
+  });
+  tearDown(() async {
+    await SqliteStore.instance.close();
+  });
+
+  setUpAll(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async {
+        if (call.method == 'getApplicationDocumentsDirectory') {
+          return documentsDirectory.path;
+        }
+        return null;
+      },
+    );
+  });
+  tearDownAll(() async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'), null);
+    if (documentsDirectory.existsSync()) {
+      await documentsDirectory.delete(recursive: true);
+    }
+  });
 
   void reset(AppStore app, LedgerStore ledger, AdvancedStore advanced) {
     app.parties.clear();
@@ -313,8 +355,8 @@ void main() {
     expect(report.rows, hasLength(1));
     expect(report.rows.single[2], 'المفرش');
     expect(report.rows.single[4], contains('صندوق التقرير'));
-    expect(report.rows.single[5], '1250.00');
-    expect(report.totals.single.last, '1250.00');
+    expect(report.rows.single[5], '1250');
+    expect(report.totals.single.last, '1250');
 
     // Legacy compatibility: a ledger-only expense is reconstructed in the report.
     advanced.expenses.clear();

@@ -5,6 +5,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../storage/sqlite_store.dart';
+import '../advanced/advanced_store.dart';
+import '../ledger/ledger_store.dart';
+import '../store/app_store.dart';
+import 'sync_runtime.dart';
 
 class TenantProfile {
   const TenantProfile({
@@ -64,6 +68,8 @@ class TenantContext {
             ? activeDatabase
             : 'tenant_${_safeFilePart(normalizedId)}_market_accounting.sqlite');
     if (targetDatabase != activeDatabase) {
+      // Stop outgoing sync before changing the SQLite connection.
+      await SyncRuntime.instance.dispose();
       final directory = await getApplicationDocumentsDirectory();
       await store.openPersistentDatabase(
         p.join(directory.path, targetDatabase),
@@ -85,6 +91,13 @@ class TenantContext {
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
     await settings.setString(databaseKey, targetDatabase);
+    if (targetDatabase != activeDatabase) {
+      // Singleton stores retain values in memory; never reuse those values
+      // when a different institution becomes active.
+      await AppStore.instance.reloadFromStorage();
+      await LedgerStore.instance.reloadFromStorage();
+      await AdvancedStore.instance.reloadFromStorage();
+    }
   }
 
   /// Keeps the fiscal-year database selected for this institution. This is

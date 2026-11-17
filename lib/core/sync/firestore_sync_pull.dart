@@ -30,7 +30,7 @@ class FirestoreSyncPull {
     'daily_taxes': 'daily_taxes',
     'cash_boxes': 'cash_boxes',
     'cash_movements': 'cash_movements',
-    'account_movements': 'account_movements',
+    'account_movements': 'movements',
     'seller_settlements': 'seller_settlements',
     'ledger_entries': 'ledger_entries',
   };
@@ -44,9 +44,12 @@ class FirestoreSyncPull {
     var hasData = false;
 
     for (final entry in _collections.entries) {
-      final snapshot = await root.collection(entry.key).get();
+      final snapshot = await root.collection(entry.key).get(const GetOptions(source: Source.server));
       final rows = <Map<String, dynamic>>[];
       for (final doc in snapshot.docs) {
+        // Deletion tombstones still prove that the remote tenant is not a
+        // brand-new empty tenant; do not resurrect deleted local records.
+        hasData = true;
         final data = Map<String, dynamic>.from(doc.data());
         if (data['deleted'] == true) continue;
         data.remove('_sync');

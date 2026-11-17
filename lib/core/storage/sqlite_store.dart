@@ -63,12 +63,12 @@ class SqliteStore {
             await _migrateDocumentsToRelational(tx);
           }
           if (oldVersion < 3) {
-            await tx.execute(
-                "ALTER TABLE sales ADD COLUMN product_type TEXT NOT NULL DEFAULT 'غير محدد'");
+            await _addSalesColumnIfMissing(tx, 'product_type',
+                "product_type TEXT NOT NULL DEFAULT 'غير محدد'");
           }
           if (oldVersion < 4) {
-            await tx.execute(
-                "ALTER TABLE sales ADD COLUMN product_subtype TEXT NOT NULL DEFAULT 'غير محدد'");
+            await _addSalesColumnIfMissing(tx, 'product_subtype',
+                "product_subtype TEXT NOT NULL DEFAULT 'غير محدد'");
           }
           if (oldVersion < 5) {
             await tx.execute(
@@ -96,6 +96,55 @@ class SqliteStore {
       await settings.setString('active_fiscal_database', p.basename(path));
     }
     return _db!;
+  }
+
+  /// Upgrade legacy schemas safely, including v1 databases for which the
+  /// v2 migration already created the newest sales table.
+  Future<void> _addSalesColumnIfMissing(
+      DatabaseExecutor tx, String column, String definition) async {
+    final columns = await tx.rawQuery('PRAGMA table_info(sales)');
+    if (columns.any((row) => row['name'] == column)) return;
+    await tx.execute('ALTER TABLE sales ADD COLUMN $definition');
+  }
+
+  /// These tables are the operational source of truth. A cloud bootstrap is
+  /// allowed only on an entirely unused database, never over offline work.
+  static const _protectedTables = <String>[
+    'parties', 'party_roles', 'cash_boxes', 'sales', 'inventory', 'payments',
+    'daily_taxes', 'account_movements', 'cash_movements',
+    'seller_settlements', 'ledger_entries', 'expense_accounts', 'expenses',
+    'settlements', 'users', 'audit_logs', 'sync_queue', 'daily_closings',
+    'app_settings', 'opening_balances', 'fiscal_years', 'sync_outbox',
+  ];
+
+  Future<bool> _hasProtectedLocalData(DatabaseExecutor db) async {
+    final documents = await db.rawQuery(
+        "SELECT 1 FROM documents WHERE key NOT LIKE '_meta.%' LIMIT 1");
+    if (documents.isNotEmpty) return true;
+    for (final table in _protectedTables) {
+      if ((await db.rawQuery('SELECT 1 FROM $table LIMIT 1')).isNotEmpty) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// An existing relational database must never be reconstructed from
+  /// potentially stale compatibility JSON at every launch or tenant change.
+  Future<bool> needsLegacyRelationalMigration() async {
+    final db = await database;
+    final documents = await db.rawQuery(
+      "SELECT 1 FROM documents WHERE key IN ('parties', 'sales', "
+      "'payments', 'cash_boxes', 'ledger_entries', 'advanced_expenses') LIMIT 1",
+    );
+    if (documents.isEmpty) return false;
+    for (final table in _protectedTables) {
+      if (table == 'app_settings' || table == 'sync_outbox') continue;
+      if ((await db.rawQuery('SELECT 1 FROM $table LIMIT 1')).isNotEmpty) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Future<void> _createDocumentsTable(DatabaseExecutor db) async {
@@ -979,21 +1028,43 @@ class SqliteStore {
   Future<void> importDocuments(Map<String, String> documents,
       {void Function(double progress, String message)? onProgress}) async {
     await transaction((tx) async {
-      for (final entry in documents.entries) {
-        await write(entry.key, entry.value, executor: tx);
-      }
-      await _createRelationalSchema(tx);
-      await _clearRelationalTables(tx);
-      onProgress?.call(0.10, 'ترحيل البيانات إلى الجداول العلائقية');
-      await _migrateDocumentsToRelational(
-        tx,
-        sourceDocuments: documents,
-        onProgress: (value, message) {
-          onProgress?.call(0.10 + value * 0.85, message);
-        },
-      );
-      onProgress?.call(0.98, 'إكمال المعاملة المحاسبية');
+      await _importDocumentsInto(tx, documents, onProgress: onProgress);
     });
+  }
+
+  /// Only for the initial download to an UNUSED tenant database. The guard
+  /// and import happen in the SAME SQLite transaction to prevent data loss.
+  Future<void> importCloudBootstrapDocuments(
+      Map<String, String> documents) async {
+    await transaction((tx) async {
+      if (await _hasProtectedLocalData(tx)) {
+        throw StateError(
+            'تم إيقاف الاستيراد السحابي: توجد بيانات محلية يجب حفظها '
+            'ومطابقتها قبل الدمج. لم تُحذف أي سجلات.');
+      }
+      await _importDocumentsInto(tx, documents);
+    });
+  }
+
+  Future<void> _importDocumentsInto(
+    DatabaseExecutor tx,
+    Map<String, String> documents, {
+    void Function(double progress, String message)? onProgress,
+  }) async {
+    for (final entry in documents.entries) {
+      await write(entry.key, entry.value, executor: tx);
+    }
+    await _createRelationalSchema(tx);
+    await _clearRelationalTables(tx);
+    onProgress?.call(0.10, 'ترحيل البيانات إلى الجداول العلائقية');
+    await _migrateDocumentsToRelational(
+      tx,
+      sourceDocuments: documents,
+      onProgress: (value, message) {
+        onProgress?.call(0.10 + value * 0.85, message);
+      },
+    );
+    onProgress?.call(0.98, 'إكمال المعاملة المحاسبية');
   }
 
   Future<void> _clearRelationalTables(DatabaseExecutor tx) async {

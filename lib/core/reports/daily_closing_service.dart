@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 import '../storage/sqlite_store.dart';
 import '../utils/number_formatters.dart';
@@ -161,7 +162,7 @@ class DailyClosingService {
       'credit': snapshot.credit,
       'cash': snapshot.cashNet
     });
-    final hash = payload.hashCode.toRadixString(16);
+    final hash = sha256.convert(utf8.encode(payload)).toString();
     await db.transaction((tx) async {
       final current = await tx.query('daily_closings',
           columns: ['status'],

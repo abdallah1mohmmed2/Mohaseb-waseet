@@ -17,9 +17,11 @@ class SyncCoordinator {
   final Connectivity _connectivity;
   StreamSubscription<List<ConnectivityResult>>? _subscription;
   bool _started = false;
+  bool _disposed = false;
+  Future<SyncRunResult>? _inFlight;
 
   void start() {
-    if (_started) return;
+    if (_started || _disposed) return;
     _started = true;
     _subscription = _connectivity.onConnectivityChanged.listen((results) {
       final online = results.any((result) => result != ConnectivityResult.none);
@@ -27,11 +29,28 @@ class SyncCoordinator {
     });
   }
 
-  Future<SyncRunResult> runNow() => engine.runOnce(tenantId: tenantId);
+  Future<SyncRunResult> runNow() {
+    if (_disposed) {
+      return Future.value(const SyncRunResult(
+        pushed: 0, failed: 0, retryScheduled: 0,
+        message: 'تم إيقاف مزامنة المؤسسة السابقة',
+      ));
+    }
+    final existing = _inFlight;
+    if (existing != null) return existing;
+    final future = engine.runOnce(tenantId: tenantId);
+    _inFlight = future;
+    return future.whenComplete(() {
+      if (identical(_inFlight, future)) _inFlight = null;
+    });
+  }
 
   Future<void> dispose() async {
+    _disposed = true;
     await _subscription?.cancel();
     _subscription = null;
     _started = false;
+    // Complete any in-flight write BEFORE the tenant database is switched.
+    await _inFlight;
   }
 }

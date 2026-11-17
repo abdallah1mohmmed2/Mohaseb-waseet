@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'sqlite_store.dart';
@@ -16,6 +18,7 @@ class SqlitePreferences {
   final Map<String, Object?> _cache = <String, Object?>{};
   Future<void>? _loading;
   bool _relationalSynchronized = false;
+  String? _loadedDatabasePath;
   static const _relationalKeys = <String>{
     'parties',
     'sales',
@@ -36,6 +39,14 @@ class SqlitePreferences {
   };
 
   Future<SqlitePreferences> load() async {
+    if (!_isTestMode) {
+      final path = (await SqliteStore.instance.database).path;
+      if (_loadedDatabasePath != path) {
+        _loadedDatabasePath = path;
+        _cache.clear();
+        _relationalSynchronized = false;
+      }
+    }
     final pending = _loading;
     if (pending != null) {
       await pending;
@@ -65,7 +76,11 @@ class SqlitePreferences {
     }
     final sqlite = SqliteStore.instance;
     final documents = await sqlite.exportDocuments();
-    if (documents.keys.where((key) => !key.startsWith('_meta.')).isEmpty) {
+    // Legacy device-wide preferences belong only to the original database.
+    // Importing them into a new tenant DB would leak another tenant's data.
+    final currentName = p.basename((await sqlite.database).path);
+    if (currentName == 'market_accounting.sqlite' &&
+        documents.keys.where((key) => !key.startsWith('_meta.')).isEmpty) {
       final legacy = await SharedPreferences.getInstance();
       await sqlite.transaction((tx) async {
         for (final key in legacy.getKeys()) {
@@ -81,7 +96,11 @@ class SqlitePreferences {
       });
     }
     if (!_relationalSynchronized) {
-      await sqlite.syncRelationalTables();
+      // Never wipe populated relational tables to rebuild them from old
+      // compatibility documents on a subsequent launch or tenant change.
+      if (await sqlite.needsLegacyRelationalMigration()) {
+        await sqlite.syncRelationalTables();
+      }
       _relationalSynchronized = true;
     }
     final all = await sqlite.exportDocuments();
