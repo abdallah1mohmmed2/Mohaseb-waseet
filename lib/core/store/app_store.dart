@@ -539,6 +539,8 @@ class AppStore extends ChangeNotifier {
     cashBoxes.clear();
     cashMovements.clear();
     sellerSettlements.clear();
+    _pendingSyncDeletes.clear();
+    messageTemplate = '';
     migratedParties = false;
     final prefs = await SqlitePreferences.instance.load();
     await LedgerStore.instance.load();
@@ -629,6 +631,25 @@ class AppStore extends ChangeNotifier {
     companyEmail = prefs.getString('company_email') ?? '';
     companyTaxNumber = prefs.getString('company_tax_number') ?? '';
     companyLogoBase64 = prefs.getString('company_logo_base64') ?? '';
+    // Reset per-tenant labels before applying optional tenant overrides.
+    terms
+      ..clear()
+      ..addAll({
+        'seller': 'الرعوي',
+        'sellerPlural': 'الرعويين',
+        'customer': 'العميل',
+        'customerPlural': 'العملاء',
+        'sale': 'بيع',
+        'salePlural': 'المبيعات',
+        'delivery': 'مسلمات',
+        'deliveryPlural': 'المسلمات',
+        'receipt': 'قبض',
+        'receiptPlural': 'الدفعات',
+        'expense': 'مصروف',
+        'expensePlural': 'المصروفات',
+        'cashBox': 'صندوق',
+        'cashBoxPlural': 'الصناديق',
+      });
     final savedTerms = prefs.getString('terms');
     if (savedTerms != null) {
       try {
