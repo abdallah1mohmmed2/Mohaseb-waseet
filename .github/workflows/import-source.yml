@@ -55,6 +55,9 @@ jobs:
           if not Path('pubspec.yaml').exists() or not Path('lib/main.dart').exists():
               raise SystemExit("Archive does not contain the expected Flutter project.")
           archive.unlink()
+          wrapper = Path('android/gradlew')
+          if wrapper.exists():
+              wrapper.chmod(wrapper.stat().st_mode | 0o111)
           print(f"Extracted {count} source files.")
           PY
 
