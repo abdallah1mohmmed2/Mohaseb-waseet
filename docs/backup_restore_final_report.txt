@@ -1,0 +1,9 @@
+BACKUP_FILE_ROUNDTRIP=PASS
+sales=10000
+taxes=100
+ledgerDifference=0.0
+json=valid
+structure=PASS
+old_daily_taxes_aliases=accepted
+sqlite_restore=PASS
+errors=none

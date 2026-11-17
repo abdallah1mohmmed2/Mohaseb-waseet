@@ -1,0 +1,87 @@
+import 'dart:convert';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+import 'firestore_instance.dart';
+
+class FirestorePullResult {
+  const FirestorePullResult({required this.documents, required this.hasData});
+
+  final Map<String, String> documents;
+  final bool hasData;
+}
+
+/// يقرأ النسخة السحابية الكاملة للمؤسسة. القراءة الكاملة مقصودة عند تشغيل
+/// جهاز جديد حتى تُعاد تهيئة SQLite من Firestore بدل خلط مصدرين مختلفين.
+class FirestoreSyncPull {
+  FirestoreSyncPull({FirebaseFirestore? firestore, FirebaseAuth? auth})
+      : firestore = firestore ?? appFirestore(),
+        auth = auth ?? FirebaseAuth.instance;
+
+  final FirebaseFirestore firestore;
+  final FirebaseAuth auth;
+
+  static const _collections = <String, String>{
+    'parties': 'parties',
+    'sales': 'sales',
+    'payments': 'payments',
+    'inventory': 'inventory',
+    'daily_taxes': 'daily_taxes',
+    'cash_boxes': 'cash_boxes',
+    'cash_movements': 'cash_movements',
+    'account_movements': 'account_movements',
+    'seller_settlements': 'seller_settlements',
+    'ledger_entries': 'ledger_entries',
+  };
+
+  Future<FirestorePullResult> download(String tenantId) async {
+    if (auth.currentUser == null) {
+      throw StateError('يجب تسجيل الدخول قبل قراءة النسخة السحابية');
+    }
+    final root = firestore.collection('tenants').doc(tenantId);
+    final result = <String, String>{};
+    var hasData = false;
+
+    for (final entry in _collections.entries) {
+      final snapshot = await root.collection(entry.key).get();
+      final rows = <Map<String, dynamic>>[];
+      for (final doc in snapshot.docs) {
+        final data = Map<String, dynamic>.from(doc.data());
+        if (data['deleted'] == true) continue;
+        data.remove('_sync');
+        data.remove('deleted');
+        data['id'] ??= doc.id;
+        rows.add(data);
+      }
+      if (rows.isNotEmpty) hasData = true;
+      result[entry.value] = _encodeRows(rows);
+    }
+
+    // إعدادات الجهاز محلية، وapp_control له قاعدة قراءة مستقلة ومقصود أن
+    // يبقى محميًا. لذلك لا نقرأ مجموعة settings ضمن المزامنة الأولية؛ يتم
+    // فحص app_control منفصلًا قبل الدخول إلى المؤسسة.
+    result['app_settings'] = _encodeRows(const <Map<String, dynamic>>[]);
+
+    return FirestorePullResult(documents: result, hasData: hasData);
+  }
+
+  String _encodeRows(List<Map<String, dynamic>> rows) {
+    // Firestore يعيد حقول التواريخ كـ Timestamp، بينما importDocuments
+    // يستقبل JSON نصيًا. نطبّع القيم recursively حتى لا يتوقف تشغيل جهاز
+    // جديد عند jsonEncode بسبب Timestamp أو Map/List متداخل.
+    return jsonEncode(_jsonSafe(rows));
+  }
+
+  dynamic _jsonSafe(dynamic value) {
+    if (value is Timestamp) return value.toDate().toIso8601String();
+    if (value is DateTime) return value.toIso8601String();
+    if (value is Map) {
+      return value.map<String, dynamic>(
+        (key, item) => MapEntry('$key', _jsonSafe(item)),
+      );
+    }
+    if (value is Iterable) return value.map(_jsonSafe).toList();
+    return value;
+  }
+}

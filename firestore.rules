@@ -1,0 +1,149 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // -------------------------------------------------------------------------
+    // نموذج الصلاحيات
+    // -------------------------------------------------------------------------
+    // المدير العام الوحيد هو الحساب الموثق بهذا البريد الإلكتروني.
+    // لا تعتمد القواعد على واجهة التطبيق أو على قيمة role المرسلة من العميل.
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isGlobalAdmin() {
+      return signedIn()
+        && request.auth.token.email == 'abdallah1mohmmed2@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    // جميع المستخدمين الآخرين محاسبون: يمكنهم العمل على بيانات مؤسستهم،
+    // لكن لا يمكنهم إدارة المؤسسات أو المستخدمين أو العضويات.
+    function isTenantAdmin() {
+      return isGlobalAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // عزل المؤسسة
+    // -------------------------------------------------------------------------
+    // كل مستخدم عادي يجب أن يملك ملفًا مركزيًا يحدد مؤسسة واحدة فقط.
+    // المدير العام مستثنى لأنه يدير جميع المؤسسات.
+    function isBoundToTenant(tenantId) {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active != false
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.tenantId == tenantId;
+    }
+
+    function isDirectActiveMember(tenantId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.active == true;
+    }
+
+    function isTenantMember(tenantId) {
+      return isGlobalAdmin()
+        || (isDirectActiveMember(tenantId) && isBoundToTenant(tenantId));
+    }
+
+    function appEnabled(tenantId) {
+      return !exists(/databases/$(database)/documents/tenants/$(tenantId)/settings/app_control)
+        || get(/databases/$(database)/documents/tenants/$(tenantId)/settings/app_control).data.enabled != false;
+    }
+
+    // -------------------------------------------------------------------------
+    // ملفات الحسابات والنظام
+    // -------------------------------------------------------------------------
+    // المستخدم يقرأ ملفه فقط، والمدير العام يستطيع إدارة ملفات الربط المركزية.
+    match /users/{uid} {
+      allow read: if isGlobalAdmin() || (signedIn() && uid == request.auth.uid);
+      allow write: if isGlobalAdmin();
+    }
+
+    // لا يمكن إنشاء مدير عام إضافي من العميل.
+    match /system_admins/{uid} {
+      allow read: if isGlobalAdmin() && uid == request.auth.uid;
+      allow write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // المؤسسات والعضويات
+    // -------------------------------------------------------------------------
+    // المستخدم العادي يرى المؤسسة المرتبط بها فقط؛ المدير العام يرى الجميع.
+    match /tenants/{tenantId} {
+      allow read: if isTenantMember(tenantId);
+      allow create, update, delete: if isGlobalAdmin();
+    }
+
+    // قراءة العضوية الذاتية مطلوبة لبوابة الدخول والتحقق من active.
+    // إدارة العضويات والكتابة فيها محصورة بالمدير العام.
+    match /tenants/{tenantId}/members/{uid} {
+      allow read: if isGlobalAdmin() || (signedIn() && uid == request.auth.uid);
+      allow write: if isTenantAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // الإشعارات
+    // -------------------------------------------------------------------------
+    // استعلام المستخدم العادي يجب أن يكون مقيدًا بـ recipientUid == all
+    // أو recipientUid == request.auth.uid. المدير العام يستطيع قراءة الجميع.
+    match /tenants/{tenantId}/notifications/{notificationId} {
+      allow read: if isGlobalAdmin()
+        || (isTenantMember(tenantId)
+          && (resource.data.recipientUid == 'all'
+            || resource.data.recipientUid == request.auth.uid));
+      allow create: if isTenantAdmin();
+      allow update: if isTenantMember(tenantId)
+        && resource.data.recipientUid == request.auth.uid
+        && request.resource.data.recipientUid == request.auth.uid;
+      allow delete: if isTenantAdmin();
+    }
+
+    // إعداد التحكم في إيقاف المؤسسة؛ قراءته مسموحة للتحقق قبل الدخول.
+    match /tenants/{tenantId}/settings/app_control {
+      allow read: if isGlobalAdmin()
+        || (isDirectActiveMember(tenantId) && isBoundToTenant(tenantId));
+      allow write: if isTenantAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // بيانات التطبيق المحاسبية
+    // -------------------------------------------------------------------------
+    // المحاسب يقرأ ويكتب جميع مجموعات بيانات مؤسسته.
+    // لا يشمل هذا المسار app_control لأنه محمي في القاعدة السابقة.
+    match /tenants/{tenantId}/{collection}/{documentId} {
+      allow read: if isTenantMember(tenantId)
+        && appEnabled(tenantId)
+        && collection in [
+          'parties',
+          'sales',
+          'payments',
+          'inventory',
+          'daily_taxes',
+          'cash_boxes',
+          'cash_movements',
+          'account_movements',
+          'seller_settlements',
+          'ledger_entries',
+          'settings'
+        ]
+        && !(collection == 'settings' && documentId == 'app_control');
+
+      allow write: if isTenantMember(tenantId)
+        && appEnabled(tenantId)
+        && collection in [
+          'parties',
+          'sales',
+          'payments',
+          'inventory',
+          'daily_taxes',
+          'cash_boxes',
+          'cash_movements',
+          'account_movements',
+          'seller_settlements',
+          'ledger_entries',
+          'settings'
+        ]
+        && !(collection == 'settings' && documentId == 'app_control');
+    }
+  }
+}

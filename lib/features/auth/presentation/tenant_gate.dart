@@ -1,0 +1,306 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
+
+import '../../../core/sync/firebase_connectivity_diagnostics.dart';
+import '../../../core/sync/firestore_instance.dart';
+import '../../../core/sync/sync_runtime.dart';
+import '../../../core/sync/tenant_access_service.dart';
+import '../../../core/sync/tenant_context.dart';
+import '../../dashboard/presentation/dashboard_page.dart';
+
+class TenantGate extends StatefulWidget {
+  const TenantGate({super.key});
+
+  @override
+  State<TenantGate> createState() => _TenantGateState();
+}
+
+class _TenantGateState extends State<TenantGate> {
+  final _tenantId = TextEditingController(text: 'Market-001');
+  final _tenantName = TextEditingController(text: 'السوق الرئيسيه');
+  bool _loading = true;
+  bool _hasStoredProfile = false;
+  String? _error;
+  String? _diagnostic;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadExisting();
+  }
+
+  @override
+  void dispose() {
+    _tenantId.dispose();
+    _tenantName.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadExisting() async {
+    final profile = await TenantContext().current();
+    if (!mounted) return;
+    if (profile != null) {
+      _hasStoredProfile = true;
+      _tenantId.text = profile.tenantId;
+      _tenantName.text = profile.tenantName;
+      await _verifyAndContinue(silent: true);
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _runDiagnostics() async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _diagnostic = null;
+    });
+    final report = await FirebaseConnectivityDiagnostics().run(
+      tenantId: _tenantId.text.trim(),
+    );
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _diagnostic = report.message;
+      if (report.ok) _error = null;
+    });
+  }
+
+  Future<bool> _readMembership(String tenantId, User user) async {
+    try {
+      // Refresh the ID token before the first protected read. This avoids
+      // evaluating Firestore rules with a stale session after account switch.
+      await user.getIdToken(true);
+      final firestore = appFirestore();
+      await firestore.enableNetwork();
+      final snapshot = await firestore
+          .collection('tenants')
+          .doc(tenantId)
+          .collection('members')
+          .doc(user.uid)
+          .get(const GetOptions(source: Source.server));
+      return snapshot.exists && snapshot.data()?['active'] == true;
+    } on FirebaseException catch (error) {
+      if (error.code != 'unavailable' && error.code != 'deadline-exceeded') {
+        rethrow;
+      }
+      final app = Firebase.app();
+      final token = await user.getIdToken();
+      if (token == null || token.isEmpty) {
+        rethrow;
+      }
+      final uri = Uri.parse(
+        'https://firestore.googleapis.com/v1/projects/${app.options.projectId}/databases/default/documents/tenants/${Uri.encodeComponent(tenantId)}/members/${Uri.encodeComponent(user.uid)}',
+      );
+      final client = HttpClient();
+      try {
+        final request =
+            await client.getUrl(uri).timeout(const Duration(seconds: 10));
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+        final response =
+            await request.close().timeout(const Duration(seconds: 10));
+        final body = await utf8.decoder.bind(response).join();
+        if (response.statusCode == 404) return false;
+        if (response.statusCode == 403) {
+          throw StateError('رفضت قواعد Firestore قراءة العضوية (HTTP 403)');
+        }
+        if (response.statusCode != 200) {
+          throw StateError(
+              'تعذر قراءة العضوية عبر REST (HTTP ${response.statusCode})');
+        }
+        final json = jsonDecode(body) as Map<String, dynamic>;
+        final fields = json['fields'] as Map<String, dynamic>?;
+        return (fields?['active'] as Map<String, dynamic>?)?['booleanValue'] ==
+            true;
+      } finally {
+        client.close(force: true);
+      }
+    }
+  }
+
+  Future<void> _checkRemoteAccess(String tenantId) async {
+    final snapshot = await appFirestore()
+        .collection('tenants')
+        .doc(tenantId)
+        .collection('settings')
+        .doc('app_control')
+        .get(const GetOptions(source: Source.server));
+    if (!snapshot.exists) return;
+    final data = snapshot.data() ?? <String, dynamic>{};
+    if (data['enabled'] == false) {
+      final message =
+          '${data['message'] ?? 'تم إيقاف الوصول إلى التطبيق مؤقتًا'}'.trim();
+      throw StateError(
+          message.isEmpty ? 'تم إيقاف الوصول إلى التطبيق مؤقتًا' : message);
+    }
+  }
+
+  Future<void> _verifyAndContinue({bool silent = false}) async {
+    var id = _tenantId.text.trim();
+    final name = _tenantName.text.trim();
+    final user = FirebaseAuth.instance.currentUser;
+    var stage = 'التحقق من صلاحية المستخدم';
+    if (user == null) {
+      if (mounted) setState(() => _error = 'يجب تسجيل الدخول أولًا');
+      return;
+    }
+    if (mounted)
+      setState(() {
+        _loading = true;
+        _error = null;
+        _diagnostic = null;
+      });
+    try {
+      var superAdmin = false;
+      final access = TenantAccessService();
+      superAdmin = await access.isSuperAdmin();
+      if (!superAdmin) {
+        final boundTenantId = await access.boundTenantId();
+        if (boundTenantId != null && boundTenantId != id) {
+          id = boundTenantId;
+          _tenantId.text = boundTenantId;
+        }
+      }
+      if (id.isEmpty || name.isEmpty) {
+        throw const FormatException('أدخل معرف المؤسسة واسمها');
+      }
+      stage = 'قراءة عضوية المؤسسة';
+      final membershipActive = superAdmin || await _readMembership(id, user);
+      if (!membershipActive) {
+        throw StateError('لا توجد عضوية نشطة لهذا المستخدم في المؤسسة');
+      }
+      stage = 'فحص إعدادات الوصول للمؤسسة';
+      await _checkRemoteAccess(id);
+      await TenantContext().select(tenantId: id, tenantName: name);
+      stage = 'بدء مزامنة بيانات المؤسسة';
+      await SyncRuntime.instance.configureAndStart(id);
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const DashboardPage()),
+      );
+    } on FirebaseException catch (error) {
+      if (mounted) {
+        final detail = switch (error.code) {
+          'permission-denied' =>
+              'صلاحية مرفوضة أثناء $stage. تحقق من مسار الطلب الظاهر أدناه؛ active=true وحدها لا تمنح الصلاحية.',
+          'not-found' => 'لم يُعثر على العضوية في المسار المحدد.',
+          'failed-precondition' => 'قاعدة Firestore غير مفعلة أو لم تُنشأ بعد.',
+          'unavailable' ||
+          'deadline-exceeded' =>
+            'لا يوجد اتصال مستقر بالإنترنت أو تعذر الوصول إلى Firestore.',
+          _ => error.message ?? error.code,
+        };
+        setState(() {
+          _error =
+              'فشل $stage [${error.code}]\\nUID الحالي: ${user.uid}\\n$detail';
+          _diagnostic = 'شغّل فحص الاتصال التفصيلي لمعرفة المرحلة التي فشلت.';
+        });
+      }
+    } catch (error) {
+      if (mounted && !silent) {
+        setState(() => _error =
+            'فشل التحقق من المؤسسة\\nالمستخدم: ${user.email ?? 'غير معروف'}\\nUID: ${user.uid}\\n$error');
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading && _hasStoredProfile) {
+      return const Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 14),
+              Text('جارٍ فتح المؤسسة...'),
+            ],
+          ),
+        ),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('اختيار المؤسسة')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Card(
+            margin: const EdgeInsets.all(24),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.business_outlined, size: 52),
+                  const SizedBox(height: 14),
+                  const Text('اختر المؤسسة للعمل عليها',
+                      style:
+                          TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 8),
+                  const Text(
+                      'لن يتم تحميل أو مزامنة بيانات مؤسسة لا تملك عضوية فيها.'),
+                  const SizedBox(height: 18),
+                  TextField(
+                      controller: _tenantId,
+                      decoration:
+                          const InputDecoration(labelText: 'معرف المؤسسة')),
+                  const SizedBox(height: 10),
+                  TextField(
+                      controller: _tenantName,
+                      decoration:
+                          const InputDecoration(labelText: 'اسم المؤسسة')),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(_error!,
+                        style: const TextStyle(color: Colors.red),
+                        textAlign: TextAlign.center),
+                  ],
+                  if (_diagnostic != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(10)),
+                      child: SelectableText(_diagnostic!,
+                          textDirection: TextDirection.ltr,
+                          style: const TextStyle(fontSize: 12, height: 1.35)),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _loading ? null : _runDiagnostics,
+                      icon: const Icon(Icons.network_check),
+                      label: const Text('فحص اتصال Firebase بالتفصيل'),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _loading ? null : _verifyAndContinue,
+                      icon: const Icon(Icons.verified_user_outlined),
+                      label:
+                          Text(_loading ? 'جارٍ التحقق...' : 'التحقق والدخول'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,332 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:sqflite/sqflite.dart';
+
+import '../storage/sqlite_store.dart';
+
+/// حالات عنصر المزامنة المحلي.
+enum SyncItemStatus { pending, processing, failed, synced, conflict }
+
+class SyncOutboxItem {
+  const SyncOutboxItem({
+    required this.id,
+    required this.tenantId,
+    required this.entityType,
+    required this.entityId,
+    required this.operation,
+    required this.payloadJson,
+    required this.schemaVersion,
+    required this.deviceId,
+    required this.createdAt,
+    required this.attempts,
+    required this.status,
+  });
+
+  final String id;
+  final String tenantId;
+  final String entityType;
+  final String entityId;
+  final String operation;
+  final String payloadJson;
+  final int schemaVersion;
+  final String deviceId;
+  final DateTime createdAt;
+  final int attempts;
+  final SyncItemStatus status;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'tenantId': tenantId,
+        'entityType': entityType,
+        'entityId': entityId,
+        'operation': operation,
+        'payload': jsonDecode(payloadJson),
+        'schemaVersion': schemaVersion,
+        'deviceId': deviceId,
+        'createdAt': createdAt.toUtc().toIso8601String(),
+        'attempts': attempts,
+      };
+
+  static SyncOutboxItem fromRow(Map<String, Object?> row) {
+    final status = '${row['status'] ?? 'pending'}';
+    return SyncOutboxItem(
+      id: '${row['id']}',
+      tenantId: '${row['tenant_id']}',
+      entityType: '${row['entity_type']}',
+      entityId: '${row['entity_id']}',
+      operation: '${row['operation']}',
+      payloadJson: '${row['payload_json']}',
+      schemaVersion: (row['schema_version'] as num?)?.toInt() ?? 1,
+      deviceId: '${row['device_id']}',
+      createdAt: DateTime.tryParse('${row['created_at']}') ??
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      attempts: (row['attempts'] as num?)?.toInt() ?? 0,
+      status: SyncItemStatus.values.firstWhere(
+        (value) => value.name == status,
+        orElse: () => SyncItemStatus.pending,
+      ),
+    );
+  }
+}
+
+/// خطأ قابل للتصنيف حتى لا تعاد محاولة أخطاء الصلاحيات أو البيانات التالفة.
+class SyncTransportException implements Exception {
+  const SyncTransportException({
+    required this.code,
+    required this.message,
+    required this.retryable,
+    this.successfulIds = const <String>{},
+  });
+
+  final String code;
+  final String message;
+  final bool retryable;
+  final Set<String> successfulIds;
+
+  @override
+  String toString() => 'SyncTransportException($code): $message';
+}
+
+abstract interface class SyncTransport {
+  /// يعيد معرفات العناصر التي تأكد نجاحها حتى لا تعاد محاولة رفعها.
+  Future<Set<String>> push(List<SyncOutboxItem> items);
+}
+
+class SyncRunResult {
+  const SyncRunResult({
+    required this.pushed,
+    required this.failed,
+    required this.retryScheduled,
+    this.message = '',
+  });
+
+  final int pushed;
+  final int failed;
+  final int retryScheduled;
+  final String message;
+}
+
+class SyncOutboxRepository {
+  SyncOutboxRepository(this.store);
+
+  final SqliteStore store;
+
+  Future<void> enqueue({
+    required String id,
+    required String tenantId,
+    required String entityType,
+    required String entityId,
+    required String operation,
+    required Map<String, dynamic> payload,
+    required int schemaVersion,
+    required String deviceId,
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await store.database;
+    await db.insert(
+      'sync_outbox',
+      {
+        'id': id,
+        'tenant_id': tenantId,
+        'entity_type': entityType,
+        'entity_id': entityId,
+        'operation': operation,
+        'payload_json': jsonEncode(payload),
+        'schema_version': schemaVersion,
+        'device_id': deviceId,
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+        'attempts': 0,
+        'next_attempt_at': null,
+        'status': 'pending',
+        'last_error': '',
+      },
+      // replace مهم عند تعديل نفس العملية؛ يجب أن تُستبدل الحمولة القديمة
+      // وتعود العملية إلى pending بدل تجاهل التعديل.
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<SyncOutboxItem>> takePending({
+    required String tenantId,
+    int limit = 100,
+  }) async {
+    final db = await store.database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final rows = await db.query(
+      'sync_outbox',
+      where: "tenant_id = ? AND status IN ('pending', 'failed') "
+          'AND (next_attempt_at IS NULL OR next_attempt_at <= ?)',
+      whereArgs: [tenantId, now],
+      orderBy: 'created_at ASC',
+      limit: limit,
+    );
+    if (rows.isEmpty) return const [];
+
+    final ids = rows.map((row) => '${row['id']}').toList(growable: false);
+    await db.transaction((tx) async {
+      for (final id in ids) {
+        await tx.update(
+          'sync_outbox',
+          {'status': 'processing'},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+    });
+    return rows.map(SyncOutboxItem.fromRow).toList(growable: false);
+  }
+
+  /// يعيد العناصر العالقة إلى pending بعد انقضاء المهلة، لأن التطبيق قد
+  /// يكون أُغلق بعد وصول الطلب إلى Firestore وقبل تحديث SQLite.
+  Future<int> recoverStaleProcessing(
+      {Duration olderThan = const Duration(minutes: 10)}) async {
+    final db = await store.database;
+    final cutoff = DateTime.now().toUtc().subtract(olderThan).toIso8601String();
+    return db.update(
+      'sync_outbox',
+      {
+        'status': 'pending',
+        'next_attempt_at': null,
+        'last_error': 'استرداد تلقائي بعد توقف عملية المزامنة',
+      },
+      where: "status = 'processing' AND created_at <= ?",
+      whereArgs: [cutoff],
+    );
+  }
+
+  Future<void> markSynced(Iterable<String> ids) async {
+    final list = ids.toList(growable: false);
+    if (list.isEmpty) return;
+    final db = await store.database;
+    await db.transaction((tx) async {
+      for (final id in list) {
+        await tx.update(
+          'sync_outbox',
+          {'status': 'synced', 'last_error': '', 'next_attempt_at': null},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+    });
+  }
+
+  Future<void> markRetry(
+    Iterable<SyncOutboxItem> items, {
+    required String error,
+  }) async {
+    final db = await store.database;
+    await db.transaction((tx) async {
+      for (final item in items) {
+        final attempts = item.attempts + 1;
+        final delaySeconds = min(3600, 5 * pow(2, min(attempts, 8)).toInt());
+        final next = DateTime.now()
+            .toUtc()
+            .add(Duration(seconds: delaySeconds))
+            .toIso8601String();
+        await tx.update(
+          'sync_outbox',
+          {
+            'status': 'failed',
+            'attempts': attempts,
+            'next_attempt_at': next,
+            'last_error':
+                error.length > 1000 ? error.substring(0, 1000) : error,
+          },
+          where: 'id = ?',
+          whereArgs: [item.id],
+        );
+      }
+    });
+  }
+
+  Future<void> markConflict(Iterable<String> ids,
+      {required String error}) async {
+    final db = await store.database;
+    await db.transaction((tx) async {
+      for (final id in ids) {
+        await tx.update(
+          'sync_outbox',
+          {
+            'status': 'conflict',
+            'last_error':
+                error.length > 1000 ? error.substring(0, 1000) : error,
+          },
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+    });
+  }
+}
+
+class SyncEngine {
+  SyncEngine({
+    required this.outbox,
+    required this.transport,
+  });
+
+  final SyncOutboxRepository outbox;
+  final SyncTransport transport;
+  bool _running = false;
+
+  Future<SyncRunResult> runOnce(
+      {required String tenantId, int limit = 100}) async {
+    if (_running) {
+      return const SyncRunResult(
+        pushed: 0,
+        failed: 0,
+        retryScheduled: 0,
+        message: 'المزامنة قيد التنفيذ بالفعل',
+      );
+    }
+    _running = true;
+    try {
+      final items = await outbox.takePending(tenantId: tenantId, limit: limit);
+      if (items.isEmpty) {
+        return const SyncRunResult(pushed: 0, failed: 0, retryScheduled: 0);
+      }
+      try {
+        final successfulIds = await transport.push(items);
+        await outbox.markSynced(successfulIds);
+        final failedItems = items
+            .where((item) => !successfulIds.contains(item.id))
+            .toList(growable: false);
+        if (failedItems.isNotEmpty) {
+          await outbox.markRetry(failedItems,
+              error: 'لم يؤكد الخادم بعض عناصر الدفعة');
+        }
+        return SyncRunResult(
+          pushed: successfulIds.length,
+          failed: failedItems.length,
+          retryScheduled: failedItems.length,
+        );
+      } on SyncTransportException catch (error) {
+        final successfulIds = error.successfulIds;
+        await outbox.markSynced(successfulIds);
+        final failedItems = items
+            .where((item) => !successfulIds.contains(item.id))
+            .toList(growable: false);
+        if (error.retryable) {
+          await outbox.markRetry(failedItems, error: error.toString());
+          return SyncRunResult(
+            pushed: successfulIds.length,
+            failed: failedItems.length,
+            retryScheduled: failedItems.length,
+            message: 'انقطع الاتصال؛ ستتم إعادة المحاولة تلقائيًا',
+          );
+        }
+        await outbox.markConflict(failedItems.map((item) => item.id),
+            error: error.toString());
+        return SyncRunResult(
+          pushed: successfulIds.length,
+          failed: failedItems.length,
+          retryScheduled: 0,
+          message: 'فشلت المزامنة بسبب خطأ غير قابل لإعادة المحاولة',
+        );
+      }
+    } finally {
+      _running = false;
+    }
+  }
+}

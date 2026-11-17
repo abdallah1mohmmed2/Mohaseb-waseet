@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "680905789102",
+    "project_id": "market-accounting-release",
+    "storage_bucket": "market-accounting-release.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:680905789102:android:7c90a9fb5a734d45fba73f",
+        "android_client_info": {
+          "package_name": "com.marketaccounting.market_accounting"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "680905789102-6tcvijbgadr51d3s7df0mqnl0odid094.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.marketaccounting.market_accounting",
+            "certificate_hash": "aa6496f74cce50235d941d830e721300913aa80d"
+          }
+        },
+        {
+          "client_id": "680905789102-kjpsgar3984josfeja595q85uq86q4sj.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCX7bnii1PgjDJQK8hbzqLawMT02xr0bP4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "680905789102-kjpsgar3984josfeja595q85uq86q4sj.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,6 @@
+# انسخ هذا الملف إلى android/key.properties وضع القيم المحلية الحقيقية.
+# لا تضع هذا الملف الحقيقي داخل Git أو ترسله إلى أي جهة.
+storePassword=YOUR_STORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=YOUR_KEY_ALIAS
+storeFile=/absolute/path/to/your-release-keystore.jks
