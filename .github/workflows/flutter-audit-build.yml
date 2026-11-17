@@ -2,7 +2,7 @@ name: Flutter code audit and Android debug build
 
 on:
   push:
-    branches: [main, 'fix/**']
+    branches: [main]
     paths:
       - '.github/workflows/flutter-audit-build.yml'
       - 'lib/**'
@@ -16,6 +16,11 @@ on:
 
 permissions:
   contents: read
+
+# Prevent multiple builds of superseded revisions of the same PR.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   audit_and_build:
