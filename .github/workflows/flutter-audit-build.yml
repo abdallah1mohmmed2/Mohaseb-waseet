@@ -77,10 +77,23 @@ jobs:
             test/customer_messaging_service_test.dart \
             test/data_integrity_bootstrap_test.dart
 
+      - name: Select preinstalled Android NDK
+        shell: bash
+        run: |
+          echo "Available NDK versions:"
+          ls -1 "$ANDROID_HOME/ndk" || true
+          NDK_VERSION="$(ls -1 "$ANDROID_HOME/ndk" 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$NDK_VERSION" ]; then
+            echo "::error::No preinstalled NDK available"
+            exit 1
+          fi
+          echo "ORG_GRADLE_PROJECT_androidNdkVersion=$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "Using preinstalled NDK $NDK_VERSION"
+
       - name: Build Android debug APK
         id: apk
         continue-on-error: true
-        run: flutter build apk --debug --no-pub
+        run: flutter build apk --debug --no-pub --target-platform android-arm64
 
       - name: Upload built APK if present
         if: always()
