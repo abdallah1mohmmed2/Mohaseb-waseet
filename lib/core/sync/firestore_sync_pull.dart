@@ -30,7 +30,7 @@ class FirestoreSyncPull {
     'daily_taxes': 'daily_taxes',
     'cash_boxes': 'cash_boxes',
     'cash_movements': 'cash_movements',
-    'account_movements': 'account_movements',
+    'account_movements': 'movements',
     'seller_settlements': 'seller_settlements',
     'ledger_entries': 'ledger_entries',
   };
