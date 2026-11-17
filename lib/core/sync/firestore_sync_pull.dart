@@ -44,7 +44,7 @@ class FirestoreSyncPull {
     var hasData = false;
 
     for (final entry in _collections.entries) {
-      final snapshot = await root.collection(entry.key).get();
+      final snapshot = await root.collection(entry.key).get(const GetOptions(source: Source.server));
       final rows = <Map<String, dynamic>>[];
       for (final doc in snapshot.docs) {
         // Deletion tombstones still prove that the remote tenant is not a
