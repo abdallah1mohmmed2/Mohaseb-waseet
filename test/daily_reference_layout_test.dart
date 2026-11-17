@@ -233,18 +233,22 @@ void main() {
     expect(bytes.isNotEmpty, isTrue);
     expect(output.existsSync(), isTrue);
 
-    final sellerAccountsPdf = await ReportExportService.partyAccountsPdf(
+    final sellerAccountsPdf = await PartyStatementExportService.pdf(
       store,
-      ReportFilter(from: DateTime(2023, 11, 26), to: DateTime(2023, 11, 27)),
-      role: 'seller',
+      partyId: seller.id,
+      partyName: seller.name,
+      from: DateTime(2023, 11, 26),
+      to: DateTime(2023, 11, 27),
     );
     await File('${outputDir.path}/seller_accounts_sample.pdf')
         .writeAsBytes(sellerAccountsPdf, flush: true);
 
-    final customerAccountsPdf =
-        await ReportExportService.customerDetailedAccountsPdf(
+    final customerAccountsPdf = await PartyStatementExportService.pdf(
       store,
-      ReportFilter(from: DateTime(2023, 11, 26), to: DateTime(2023, 11, 27)),
+      partyId: customer.id,
+      partyName: customer.name,
+      from: DateTime(2023, 11, 26),
+      to: DateTime(2023, 11, 27),
     );
     await File('${outputDir.path}/customer_accounts_detailed_sample.pdf')
         .writeAsBytes(customerAccountsPdf, flush: true);
