@@ -13,6 +13,7 @@ import '../../../core/store/app_store.dart';
 import '../../../core/advanced/advanced_store.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/future_animations.dart';
+import '../../../core/widgets/global_quick_access_overlay.dart';
 import '../../../core/utils/number_formatters.dart';
 import '../../../core/sync/tenant_access_service.dart';
 import '../../../core/sync/firebase_usage_meter.dart';
@@ -31,7 +32,14 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
+    GlobalQuickAccessOverlay.visible.value = true;
     unawaited(FirebaseUsageMeter.instance.recordScenario('فتح الصفحة الرئيسية'));
+  }
+
+  @override
+  void dispose() {
+    GlobalQuickAccessOverlay.visible.value = false;
+    super.dispose();
   }
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
