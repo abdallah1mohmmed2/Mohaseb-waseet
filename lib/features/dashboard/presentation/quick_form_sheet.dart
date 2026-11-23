@@ -19,7 +19,8 @@ Future<void> showQuickFormSheet({
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         height: (media.size.height * .88 - media.viewInsets.bottom)
-            .clamp(media.size.height * .45, media.size.height * .88),
+            .clamp(media.size.height * .45, media.size.height * .88)
+            .toDouble(),
         child: Column(
             children: [
               Padding(
