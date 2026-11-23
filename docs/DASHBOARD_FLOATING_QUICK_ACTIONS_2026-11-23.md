@@ -33,3 +33,42 @@
 `fix/comprehensive-accounting-audit-pr1-2026-11-23`
 
 لم يتم تعديل `main` ولم يتم الدمج.
+
+
+## إعادة فحص GitHub Actions — التشغيل رقم 23
+
+- التشغيل: https://github.com/abdallah1mohmmed2/Mohaseb-waseet/actions/runs/45193466090
+- Commit الفرع الذي اختُبر: `27cccf41207d51be5bd3fe0ccd61d6fe69e4a843` (شُغّل PR merge checkout على `efdd8137c878a0882f43ef9b5aa0ca1104d49dbd`).
+- Flutter Analyze: **فشل**. سجل 53 ملاحظة إجمالاً، بينها خطآن فعليان في وسيط `skip` لاختباري `testWidgets` في `account_movements_ui_performance_test.dart` و`entry_forms_ui_performance_20k_test.dart`. التحذيرات والمعلومات الأخرى ليست سبب فشل الأمر لأن CI يستخدم `--no-fatal-infos --no-fatal-warnings`.
+- Flutter Tests: **فشل**: 74 ناجحاً، 7 متجاوزة، 5 فاشلة.
+- سبب فشل اختباري الأداء المذكورين: تمرير نص في شرط `skip` بينما `testWidgets` يتطلب قيمة Boolean؛ نتج عنه خطأ ترجمة.
+- سبب الاختبار الفاشل في `account_movements_ui_performance_test.dart`: كان يقرأ ملف fixture موجوداً في المستودع من مسار مطور ثابت `/home/ubuntu/market_accounting/...` بدلاً من مسار المشروع.
+- ثلاثة إخفاقات `Bad state: No element` في `reports_filter_sort_test.dart` و`seller_term_binding_test.dart` و`unified_pdf_service_test.dart` كانت موجودة أيضاً في تشغيل الفرع الأساسي PR #2 رقم 20 (`45189655326`) قبل تغييرات PR #3؛ لم تُعدّل ملفات هذه الاختبارات في PR #3. يتطلب علاجها تغييراً في توليد/محتوى التقارير أو تعديل نطاق الاختبارات، لذلك لم تُجرَ تغييرات على منطق التقارير دون موافقة صاحب المشروع.
+- APK: **نجح**. سجل Gradle: `Built build/app/outputs/flutter-apk/app-debug.apk`.
+- Artifact: https://github.com/abdallah1mohmmed2/Mohaseb-waseet/actions/runs/45193466090/artifacts/14828351032
+- Artifact ID: `14828351032`; الحجم: `66,487,158` بايت؛ SHA-256: `457133de0eb9fc0521e8f5d006bc17a87a0ab32d94a6bb643c7b79c14b226667`.
+- النتيجة الكلية للتشغيل 23: **فشل** لأن Analyze والاختبارات فشلا، رغم نجاح APK ورفع Artifact.
+
+## إصلاحات بعد التشغيل 23
+
+1. `test/account_movements_ui_performance_test.dart`
+   - توحيد مسار قراءة fixture إلى `test/fixtures/ledger_entries_10000.json` الموجود في المستودع.
+   - جعل شرط `skip` قيمة Boolean صريحة حتى يترجم اختبار Widget.
+   - الهدف: تشغيل اختبار 10,000 قيد بدلاً من تجاوزه أو فشله بسبب مسار مطور.
+
+2. `test/entry_forms_ui_performance_20k_test.dart`
+   - جعل شرط `skip` Boolean فقط؛ يبقى الاختبار متجاوزاً عندما لا تتوفر نسخة 20,000 عملية المحلية المطلوبة، ولا يتم تجاوز الاختبار بسبب خطأ ترجمة.
+
+## سجل Git بعد الإصلاح
+
+- Commit: `86f997ea4d1cb5017bb06c48c2191cf923e674fc` — إصلاح مسار fixture لاختبار دفتر الحسابات.
+- Commit: `2b3fc4257655685b3e5d93043b34c88b87259052` — إصلاح نوع شرط skip لاختبار فورمي البيع والقبض.
+- كلا التعديلين على فرع العمل الحالي فقط.
+- لم يتم تعديل `main` ولم يتم دمج PR #3 أو PR #2.
+
+## الحالة بعد الإصلاح — بانتظار التحقق
+
+- لم يُشغّل CI بعد على commit `2b3fc4257655685b3e5d93043b34c88b87259052` عند كتابة هذا التحديث.
+- يلزم التحقق من Analyze، وتشغيل اختبار دفتر الحسابات فعلياً، ومراجعة نتائج الاختبارات السبعة التي تعتمد على ملفات خارجية.
+- تبقى إخفاقات التقارير الثلاثة الموروثة من الفرع الأساسي بحاجة إلى موافقة لتوسيع النطاق قبل تغيير منطق التقارير.
+- لا يُعلن اكتمال المهمة قبل تشغيل Actions جديد ناجح ووجود APK Artifact جديد قابل للوصول.
