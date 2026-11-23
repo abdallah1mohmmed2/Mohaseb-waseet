@@ -196,7 +196,7 @@ class _DashboardPageState extends State<DashboardPage> {
                           size: 16),
                       onTap: () {
                         Navigator.of(sheetContext).pop();
-                        openDashboardQuickAction(this.context, action);
+                        unawaited(openDashboardQuickAction(this.context, action));
                       },
                     ),
                   );
