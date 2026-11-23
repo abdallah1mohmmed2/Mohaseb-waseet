@@ -87,6 +87,14 @@ class _DashboardPageState extends State<DashboardPage> {
           ),
         ],
       ),
+      floatingActionButton: _index == 0
+          ? FloatingActionButton.extended(
+              heroTag: 'dashboard_quick_actions_fab',
+              onPressed: _showQuickActions,
+              icon: const Icon(Icons.bolt_rounded),
+              label: const Text('الوصول السريع'),
+            )
+          : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (value) => setState(() => _index = value),
@@ -122,6 +130,109 @@ class _DashboardPageState extends State<DashboardPage> {
             label: 'الإعدادات',
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _showQuickActions() async {
+    final actions = <({String label, IconData icon, Widget page})>[
+      (
+        label: 'عملية بيع جديدة',
+        icon: Icons.add_shopping_cart_rounded,
+        page: const TransactionEntryPage(initialTab: 0),
+      ),
+      (
+        label: 'تسجيل دفعة',
+        icon: Icons.payments_outlined,
+        page: const TransactionEntryPage(initialTab: 1),
+      ),
+      (
+        label: 'قيد يومي من / إلى',
+        icon: Icons.swap_horiz_rounded,
+        page: const AccountMovementsPage(),
+      ),
+      (
+        label: 'إدارة الصناديق',
+        icon: Icons.account_balance_wallet_outlined,
+        page: const CashBoxesPage(),
+      ),
+      (
+        label: "حسابات ${AppStore.instance.term('expensePlural')}",
+        icon: Icons.money_off,
+        page: const ExpensesPage(),
+      ),
+      (
+        label: 'الضريبة اليومية',
+        icon: Icons.receipt_long,
+        page: const DailyTaxPage(),
+      ),
+      (
+        label: 'التقارير',
+        icon: Icons.bar_chart_rounded,
+        page: const ReportsPage(),
+      ),
+    ];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'الوصول السريع',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(sheetContext).size.height * .62,
+              ),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: actions.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 6),
+                itemBuilder: (context, index) {
+                  final action = actions[index];
+                  return Card(
+                    margin: EdgeInsets.zero,
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: Theme.of(context)
+                            .colorScheme
+                            .primaryContainer,
+                        child: Icon(
+                          action.icon,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onPrimaryContainer,
+                        ),
+                      ),
+                      title: Text(
+                        action.label,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      trailing: const Icon(Icons.arrow_forward_ios_rounded,
+                          size: 16),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        Navigator.of(this.context).push(
+                          FuturePageRoute(page: action.page),
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
