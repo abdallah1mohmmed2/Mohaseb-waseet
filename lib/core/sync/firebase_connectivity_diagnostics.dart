@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 import 'firestore_instance.dart';
+import 'firebase_usage_meter.dart';
 
 class FirebaseDiagnosticReport {
   const FirebaseDiagnosticReport({required this.lines, required this.ok});
@@ -37,12 +39,28 @@ class FirebaseConnectivityDiagnostics {
     );
     final client = HttpClient();
     try {
+      final watch = Stopwatch()..start();
       final request =
           await client.getUrl(uri).timeout(const Duration(seconds: 10));
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       final response =
           await request.close().timeout(const Duration(seconds: 10));
       final body = await utf8.decoder.bind(response).join();
+      watch.stop();
+      unawaited(FirebaseUsageMeter.instance.record(
+        scenario: 'تشخيص الاتصال اليدوي',
+        collectionName: 'members',
+        operation: 'Read',
+        reason: 'فحص عضوية REST الاحتياطي',
+        sdkCalls: 0,
+        queryCount: 1,
+        documentsRead: response.statusCode == 200 ? 1 : 0,
+        approximateBytes: utf8.encode(body).length,
+        source: 'Server',
+        durationMs: watch.elapsedMilliseconds,
+        success: response.statusCode == 200,
+        errorCode: response.statusCode == 200 ? '' : 'http-${response.statusCode}',
+      ));
       final detail = body.length > 240 ? body.substring(0, 240) : body;
       return 'REST membership: HTTP ${response.statusCode}\\n$detail';
     } catch (error) {
@@ -104,6 +122,7 @@ class FirebaseConnectivityDiagnostics {
       try {
         final client = HttpClient();
         client.connectionTimeout = const Duration(seconds: 8);
+        final rootWatch = Stopwatch()..start();
         final request = await client
             .getUrl(Uri.parse(
               'https://firestore.googleapis.com/v1/projects/$projectId/databases/default/documents/tenants/${Uri.encodeComponent(tenantId)}',
@@ -120,6 +139,20 @@ class FirebaseConnectivityDiagnostics {
             await request.close().timeout(const Duration(seconds: 10));
         final status = response.statusCode;
         await response.drain<void>();
+        rootWatch.stop();
+        unawaited(FirebaseUsageMeter.instance.record(
+          scenario: 'تشخيص الاتصال اليدوي',
+          collectionName: 'tenants',
+          operation: 'Read',
+          reason: 'فحص مستند المؤسسة عبر REST',
+          sdkCalls: 0,
+          queryCount: 1,
+          documentsRead: status == 200 ? 1 : 0,
+          source: 'Server',
+          durationMs: rootWatch.elapsedMilliseconds,
+          success: status == 200,
+          errorCode: status == 200 ? '' : 'http-$status',
+        ));
         client.close(force: true);
         if (status == 200) {
           lines.add('4) الوصول إلى Firestore: ناجح بالمصادقة (HTTP 200)');
@@ -153,15 +186,43 @@ class FirebaseConnectivityDiagnostics {
         FirebaseException? lastUnavailable;
         for (var attempt = 1; attempt <= 3; attempt++) {
           try {
+            final attemptWatch = Stopwatch()..start();
             snapshot = await _firestore
                 .collection('tenants')
                 .doc(tenantId)
                 .collection('members')
                 .doc(user.uid)
                 .get(const GetOptions(source: Source.server));
+            attemptWatch.stop();
+            unawaited(FirebaseUsageMeter.instance.record(
+              scenario: 'تشخيص الاتصال اليدوي',
+              collectionName: 'members',
+              operation: 'Read',
+              reason: 'محاولة قراءة العضوية عبر SDK',
+              queryCount: 1,
+              documentsRead: snapshot.exists ? 1 : 0,
+              approximateBytes:
+                  FirebaseUsageMeter.estimateJsonBytes(snapshot.data()),
+              source: snapshot.metadata.isFromCache ? 'Cache' : 'Server',
+              durationMs: attemptWatch.elapsedMilliseconds,
+              attempts: attempt,
+              retryCount: attempt - 1,
+            ));
             lastUnavailable = null;
             break;
           } on FirebaseException catch (error) {
+            unawaited(FirebaseUsageMeter.instance.record(
+              scenario: 'تشخيص الاتصال اليدوي',
+              collectionName: 'members',
+              operation: 'Read',
+              reason: 'فشل محاولة قراءة العضوية عبر SDK',
+              queryCount: 1,
+              source: 'Server',
+              attempts: attempt,
+              retryCount: attempt - 1,
+              success: false,
+              errorCode: error.code,
+            ));
             if (error.code != 'unavailable' &&
                 error.code != 'deadline-exceeded') rethrow;
             lastUnavailable = error;

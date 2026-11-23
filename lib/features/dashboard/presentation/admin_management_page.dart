@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/admin/admin_provisioning_service.dart';
 import '../../../core/sync/firestore_instance.dart';
 import '../../../core/sync/tenant_access_service.dart';
+import '../../../core/sync/firebase_usage_meter.dart';
 
 class AdminManagementPage extends StatefulWidget {
   const AdminManagementPage({super.key});
@@ -32,6 +35,80 @@ class _AdminManagementPageState extends State<AdminManagementPage>
     super.dispose();
   }
 
+  Future<QuerySnapshot<Map<String, dynamic>>> _loadTenants(
+      {required String reason}) async {
+    final watch = Stopwatch()..start();
+    try {
+      final snapshot = await _firestore.collection('tenants').limit(100).get();
+      watch.stop();
+      unawaited(FirebaseUsageMeter.instance.record(
+        scenario: 'إدارة المؤسسات',
+        collectionName: 'tenants',
+        operation: 'Query',
+        reason: reason,
+        queryCount: 1,
+        documentsRead: snapshot.docs.length,
+        approximateBytes: FirebaseUsageMeter.estimateJsonBytes(
+            snapshot.docs.map((doc) => doc.data()).toList()),
+        source: snapshot.metadata.isFromCache ? 'Cache' : 'Server',
+        durationMs: watch.elapsedMilliseconds,
+      ));
+      return snapshot;
+    } catch (error) {
+      watch.stop();
+      unawaited(FirebaseUsageMeter.instance.record(
+        scenario: 'إدارة المؤسسات',
+        collectionName: 'tenants',
+        operation: 'Query',
+        reason: 'فشل $reason',
+        queryCount: 1,
+        source: 'Unknown',
+        durationMs: watch.elapsedMilliseconds,
+        success: false,
+        errorCode: error is FirebaseException ? error.code : 'unknown',
+      ));
+      rethrow;
+    }
+  }
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> _trackSnapshots(
+    Stream<QuerySnapshot<Map<String, dynamic>>> stream, {
+    required String collectionName,
+    required String scenario,
+  }) {
+    var firstSnapshot = true;
+    return stream.map((snapshot) {
+      final isFirst = firstSnapshot;
+      firstSnapshot = false;
+      unawaited(FirebaseUsageMeter.instance.record(
+        scenario: scenario,
+        collectionName: collectionName,
+        operation: 'Query',
+        reason: isFirst ? 'بدء مستمع Firestore' : 'تغييرات مستمع Firestore',
+        sdkCalls: isFirst ? 1 : 0,
+        queryCount: isFirst ? 1 : 0,
+        documentsRead: snapshot.docChanges.length,
+        approximateBytes: FirebaseUsageMeter.estimateJsonBytes(
+            snapshot.docChanges.map((change) => change.doc.data()).toList()),
+        source: snapshot.metadata.isFromCache ? 'Cache' : 'Server',
+      ));
+      return snapshot;
+    }).handleError((Object error) {
+      unawaited(FirebaseUsageMeter.instance.record(
+        scenario: scenario,
+        collectionName: collectionName,
+        operation: 'Query',
+        reason: 'فشل مستمع Firestore',
+        sdkCalls: 0,
+        queryCount: 0,
+        source: 'Unknown',
+        success: false,
+        errorCode: error is FirebaseException ? error.code : 'unknown',
+      ));
+      throw error;
+    });
+  }
+
   Future<void> _createTenant() async {
     final result = await _textDialog(
       title: 'إضافة مؤسسة جديدة',
@@ -48,7 +125,7 @@ class _AdminManagementPageState extends State<AdminManagementPage>
   }
 
   Future<void> _createUser() async {
-    final tenants = await _firestore.collection('tenants').limit(100).get();
+    final tenants = await _loadTenants(reason: 'تحميل المؤسسات لاختيار مستخدم جديد');
     if (tenants.docs.isEmpty) {
       _message('أضف مؤسسة أولًا', error: true);
       return;
@@ -252,7 +329,11 @@ class _AdminManagementPageState extends State<AdminManagementPage>
 
   Widget _tenantsTab() {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _firestore.collection('tenants').snapshots(),
+      stream: _trackSnapshots(
+        _firestore.collection('tenants').snapshots(),
+        collectionName: 'tenants',
+        scenario: 'إدارة المؤسسات',
+      ),
       builder: (context, snapshot) {
         final docs = snapshot.data?.docs ?? const [];
         return ListView(
@@ -291,7 +372,7 @@ class _AdminManagementPageState extends State<AdminManagementPage>
 
   Widget _usersTab() {
     return FutureBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      future: _firestore.collection('tenants').limit(100).get(),
+      future: _loadTenants(reason: 'تحميل المؤسسات في تبويب المستخدمين'),
       builder: (context, tenantsSnapshot) {
         final tenants = tenantsSnapshot.data?.docs ?? const [];
         _selectedTenant ??= tenants.isEmpty ? null : tenants.first.id;
@@ -329,11 +410,15 @@ class _AdminManagementPageState extends State<AdminManagementPage>
             ),
             Expanded(
               child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: _firestore
-                    .collection('tenants')
-                    .doc(_selectedTenant)
-                    .collection('members')
-                    .snapshots(),
+                stream: _trackSnapshots(
+                  _firestore
+                      .collection('tenants')
+                      .doc(_selectedTenant)
+                      .collection('members')
+                      .snapshots(),
+                  collectionName: 'members',
+                  scenario: 'إدارة المستخدمين',
+                ),
                 builder: (context, snapshot) {
                   final docs = snapshot.data?.docs ?? const [];
                   return ListView(
