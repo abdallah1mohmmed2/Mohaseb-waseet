@@ -136,4 +136,38 @@ void main() {
     expect(accountOpens, 1);
     expect(tester.takeException(), isNull);
   });
+  test('party role labels distinguish seller, customer, general and dual-role accounts', () {
+    expect(partyRoleLabel(_party('seller', {'seller'})), 'رعوي');
+    expect(partyRoleLabel(_party('customer', {'customer'})), 'عميل');
+    expect(partyRoleLabel(_party('general', <String>{})), 'حساب عام');
+    expect(
+      partyRoleLabel(_party('both', {'seller', 'customer'})),
+      'رعوي وعميل',
+    );
+  });
+
+  testWidgets('dual-role party exposes separate seller and customer sale actions',
+      (tester) async {
+    final selectedRoles = <String>[];
+
+    await _pumpActions(
+      tester,
+      party: _party('both-1', {'seller', 'customer'}),
+      onNewSale: selectedRoles.add,
+      onAddInventory: () {},
+      onOpenAccount: () {},
+    );
+
+    expect(find.text('بيع كبائع'), findsOneWidget);
+    expect(find.text('بيع كعميل'), findsOneWidget);
+    expect(find.text('إدخال كمية'), findsOneWidget);
+    expect(find.text('كشف الحساب'), findsOneWidget);
+
+    await tester.tap(find.text('بيع كبائع'));
+    await tester.tap(find.text('بيع كعميل'));
+
+    expect(selectedRoles, ['seller', 'customer']);
+    expect(tester.takeException(), isNull);
+  });
+
 }
