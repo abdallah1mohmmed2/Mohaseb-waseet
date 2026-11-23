@@ -21,5 +21,8 @@ void main() {
       print('ISOLATE_DECODE=FAIL type=${error.runtimeType} error=$error');
       rethrow;
     }
-  });
+  },
+      skip: !File('/home/ubuntu/upload/مال.json').existsSync()
+          ? 'يتطلب ملف نسخة احتياطية محلياً غير مرفق بالمستودع.'
+          : false);
 }
