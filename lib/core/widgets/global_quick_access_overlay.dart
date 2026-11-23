@@ -11,6 +11,8 @@ class GlobalQuickAccessOverlay extends StatefulWidget {
   final Widget child;
 
   static final ValueNotifier<bool> visible = ValueNotifier<bool>(false);
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
 
   @override
   State<GlobalQuickAccessOverlay> createState() =>
@@ -38,9 +40,11 @@ class _GlobalQuickAccessOverlayState extends State<GlobalQuickAccessOverlay> {
     }
   }
 
-  Future<void> _openQuickAccess(BuildContext context) async {
+  Future<void> _openQuickAccess() async {
+    final navigatorContext = navigatorKey.currentContext;
+    if (navigatorContext == null) return;
     await showModalBottomSheet<void>(
-      context: context,
+      context: navigatorContext,
       useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
@@ -142,7 +146,7 @@ class _GlobalQuickAccessOverlayState extends State<GlobalQuickAccessOverlay> {
                     },
                     child: FloatingActionButton.extended(
                       heroTag: 'global_quick_access_fab',
-                      onPressed: () => _openQuickAccess(context),
+                      onPressed: _openQuickAccess,
                       icon: const Icon(Icons.bolt_rounded),
                       label: const Text('الوصول السريع'),
                     ),
