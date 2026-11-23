@@ -30,6 +30,14 @@ import '../../../core/sync/sync_runtime.dart';
 import '../../../core/sync/tenant_context.dart';
 import '../../../core/sync/tenant_access_service.dart';
 import '../../../core/sync/firebase_usage_meter.dart';
+
+/// اسم نوع الطرف المعروض اعتماداً على أدواره الفعلية، دون استنتاج دور غير مسجل.
+String partyRoleLabel(Party party) {
+  if (party.isSeller && party.isCustomer) return 'رعوي وعميل';
+  if (party.isSeller) return 'رعوي';
+  if (party.isCustomer) return 'عميل';
+  return 'حساب عام';
+}
 import 'report_period_filter.dart';
 import 'quick_form_sheet.dart';
 import '../../../core/utils/number_formatters.dart';
@@ -171,7 +179,7 @@ class _PartiesPageState extends State<PartiesPage> {
               title: Text(party.name,
                   style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text(
-                  '${party.phone}\nنوع الحساب: ${party.isSeller ? 'رعوي' : 'عميل'}'),
+                  '${party.phone}\nنوع الحساب: ${partyRoleLabel(party)}'),
               isThreeLine: true,
               trailing: PopupMenuButton<String>(
                   onSelected: (value) {
@@ -213,7 +221,7 @@ class _PartiesPageState extends State<PartiesPage> {
         party.name,
         party.phone,
         party.address,
-        party.isSeller ? 'رعوي' : 'عميل',
+        partyRoleLabel(party),
         formatWholeDown(summary.owedToParty),
         formatWholeDown(summary.owedByParty),
         formatBalanceWithDirection(summary.netBalance),
