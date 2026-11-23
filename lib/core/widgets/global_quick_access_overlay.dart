@@ -1,8 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-import '../../features/dashboard/presentation/dashboard_quick_actions.dart';
 import '../../features/dashboard/presentation/functional_pages.dart';
-import 'future_animations.dart';
+import '../../features/dashboard/presentation/advanced_pages.dart' hide money;
 
 /// يعرض زر الوصول السريع فوق جميع صفحات التطبيق بعد الدخول إلى لوحة التحكم.
 class GlobalQuickAccessOverlay extends StatefulWidget {
@@ -19,31 +20,48 @@ class GlobalQuickAccessOverlay extends StatefulWidget {
       _GlobalQuickAccessOverlayState();
 }
 
+typedef _QuickFormAction = ({
+  String label,
+  IconData icon,
+  Future<void> Function(BuildContext context) open,
+});
+
 class _GlobalQuickAccessOverlayState extends State<GlobalQuickAccessOverlay> {
   // يحتفظ موضع الزر أثناء التنقل بين صفحات التطبيق.
   double _right = 16;
   double _bottom = 118;
 
-  Widget? _pageFor(DashboardNavigationAction action) {
-    if (action.page != null) return action.page;
-    switch (action.tabIndex) {
-      case 1:
-        return SalesPage();
-      case 2:
-        return CustomersPage();
-      case 3:
-        return AccountMovementsPage();
-      case 4:
-        return ReportsPage();
-      default:
-        return null;
-    }
-  }
+  /// هذه القائمة مخصصة للفورمات المختصرة فقط، ولا تستخدم اختصارات
+  /// التنقل إلى الصفحات الكاملة الموجودة في بطاقة الشاشة الرئيسية.
+  List<_QuickFormAction> _quickFormActions() => [
+        (
+          label: 'عملية بيع جديدة',
+          icon: Icons.add_shopping_cart_rounded,
+          open: (context) => showQuickSaleForm(context),
+        ),
+        (
+          label: 'تسجيل دفعة',
+          icon: Icons.payments_outlined,
+          open: (context) => showQuickPaymentForm(context),
+        ),
+        (
+          label: 'إضافة مصروف',
+          icon: Icons.money_off_rounded,
+          open: (context) => showQuickExpenseForm(context),
+        ),
+        (
+          label: 'إضافة ضريبة',
+          icon: Icons.receipt_long_rounded,
+          open: (context) => showQuickDailyTaxForm(context),
+        ),
+      ];
 
   Future<void> _openQuickAccess() async {
-    final navigator = navigatorKey.currentState;
+    final navigator = GlobalQuickAccessOverlay.navigatorKey.currentState;
     final navigatorContext = navigator?.overlay?.context;
-    if (navigatorContext == null) return;
+    if (navigator == null || navigatorContext == null) return;
+
+    final actions = _quickFormActions();
     await showModalBottomSheet<void>(
       context: navigatorContext,
       useRootNavigator: true,
@@ -51,7 +69,6 @@ class _GlobalQuickAccessOverlayState extends State<GlobalQuickAccessOverlay> {
       useSafeArea: true,
       showDragHandle: true,
       builder: (sheetContext) {
-        final actions = buildDashboardNavigationActions();
         final scheme = Theme.of(sheetContext).colorScheme;
         return Padding(
           padding: const EdgeInsets.fromLTRB(14, 2, 14, 18),
@@ -59,50 +76,36 @@ class _GlobalQuickAccessOverlayState extends State<GlobalQuickAccessOverlay> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'الوصول السريع',
+                'الفورمات المختصرة',
                 style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.w900,
                     ),
               ),
               const SizedBox(height: 10),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(sheetContext).size.height * .68,
-                ),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: actions.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 6),
-                  itemBuilder: (context, index) {
-                    final action = actions[index];
-                    return Card(
-                      margin: EdgeInsets.zero,
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: scheme.primaryContainer,
-                          child: Icon(
-                            action.icon,
-                            color: scheme.onPrimaryContainer,
-                          ),
+              ...actions.map(
+                (action) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Card(
+                    margin: EdgeInsets.zero,
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: scheme.primaryContainer,
+                        child: Icon(
+                          action.icon,
+                          color: scheme.onPrimaryContainer,
                         ),
-                        title: Text(
-                          action.label,
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        trailing: const Icon(Icons.chevron_left_rounded),
-                        onTap: () {
-                          final page = _pageFor(action);
-                          if (page == null) return;
-                          final navigator =
-                              Navigator.of(sheetContext, rootNavigator: true);
-                          navigator.pop();
-                          navigator.push<void>(
-                            FuturePageRoute<void>(page: page),
-                          );
-                        },
                       ),
-                    );
-                  },
+                      title: Text(
+                        action.label,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      trailing: const Icon(Icons.chevron_left_rounded),
+                      onTap: () {
+                        Navigator.of(sheetContext, rootNavigator: true).pop();
+                        unawaited(action.open(navigatorContext));
+                      },
+                    ),
+                  ),
                 ),
               ),
             ],
