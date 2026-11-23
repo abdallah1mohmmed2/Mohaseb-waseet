@@ -141,6 +141,24 @@ class _PartiesPageState extends State<PartiesPage> {
           final summary = store.partyAccountSummary(party.id);
           return Card(
               child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+              child: PartyCardQuickActions(
+                onNewSale: () => showQuickSaleForm(
+                  context,
+                  initialPartyId: party.id,
+                  initialPartyRole: party.isSeller ? 'seller' : 'customer',
+                ),
+                onOpenAccount: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => CurrentAccountPartyPage(
+                      accountId: party.id,
+                      name: party.name,
+                    ),
+                  ),
+                ),
+              ),
+            ),
             ListTile(
               leading: CircleAvatar(
                   child:
@@ -270,6 +288,39 @@ class _PartiesPageState extends State<PartiesPage> {
             SnackBar(content: Text('تعذر تصدير التقرير: $error')));
     }
   }
+}
+
+/// اختصارات تظهر أعلى اسم الطرف لتسهيل الانتقال إلى البيع وكشف الحساب.
+class PartyCardQuickActions extends StatelessWidget {
+  const PartyCardQuickActions({
+    required this.onNewSale,
+    required this.onOpenAccount,
+    super.key,
+  });
+
+  final VoidCallback onNewSale;
+  final VoidCallback onOpenAccount;
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: onNewSale,
+              icon: const Icon(Icons.add_shopping_cart_outlined),
+              label: const Text('بيع جديد'),
+            ),
+            OutlinedButton.icon(
+              onPressed: onOpenAccount,
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const Text('كشف الحساب'),
+            ),
+          ],
+        ),
+      );
 }
 
 Future<void> _deactivateParty(BuildContext context, Party party) async {
@@ -7148,12 +7199,19 @@ class _TransactionEntryPageState extends State<TransactionEntryPage> {
 }
 
 /// يفتح نموذج البيع السريع داخل Bottom Sheet ويعيد استخدام نموذج الحفظ الأصلي.
-Future<void> showQuickSaleForm(BuildContext context) {
+Future<void> showQuickSaleForm(
+  BuildContext context, {
+  String? initialPartyId,
+  String? initialPartyRole,
+}) {
   return showQuickFormSheet(
     context: context,
     title: 'عملية بيع جديدة',
     icon: Icons.add_shopping_cart_rounded,
-    child: const _EmbeddedSaleForm(),
+    child: _EmbeddedSaleForm(
+      initialPartyId: initialPartyId,
+      initialPartyRole: initialPartyRole,
+    ),
   );
 }
 
@@ -7168,7 +7226,13 @@ Future<void> showQuickPaymentForm(BuildContext context) {
 }
 
 class _EmbeddedSaleForm extends StatefulWidget {
-  const _EmbeddedSaleForm();
+  const _EmbeddedSaleForm({
+    this.initialPartyId,
+    this.initialPartyRole,
+  });
+
+  final String? initialPartyId;
+  final String? initialPartyRole;
 
   @override
   State<_EmbeddedSaleForm> createState() => _EmbeddedSaleFormState();
@@ -7197,6 +7261,11 @@ class _EmbeddedSaleFormState extends State<_EmbeddedSaleForm> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialPartyRole == 'seller') {
+      sellerId = widget.initialPartyId;
+    } else if (widget.initialPartyRole == 'customer') {
+      customerId = widget.initialPartyId;
+    }
     final store = AppStore.instance;
     buyerFee.text = '${store.customerFeeRate}';
     sellerFeeRate.text = '${store.feeRate}';
