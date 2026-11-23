@@ -1,0 +1,168 @@
+# تدقيق استهلاك Firebase وخطة القياس المحلي — 23 نوفمبر 2026
+
+## 1. النطاق والضوابط
+
+- المستودع: `abdallah1mohmmed2/Mohaseb-waseet`
+- فرع العمل: `feature/dashboard-floating-quick-actions-2026-11-23`
+- Commit أساس التدقيق: `fb1aa6177dbbabea79edbf23f7e9844f3385bc5e`
+- PR #3: مفتوح وDraft، ولم يتم دمجه.
+- لم يتم تعديل `main`، ولم يتم تغيير قواعد Firebase أو بيانات الإنتاج.
+- وافق المستخدم على حفظ القياسات محلياً داخل SQLite وإظهارها للمدير العام فقط، دون إرسال سجلات القياس إلى Firebase.
+- لا تُسجل هذه الوثيقة بيانات عملاء أو مبالغ أو محتوى مستندات.
+
+## 2. الحالة السابقة والتحقق من الفرع
+
+تم التأكد من وجود الفرع المطلوب، ومن أن PR #3 يستهدف `fix/comprehensive-accounting-audit-pr1-2026-11-23` وليس `main`.
+
+### GitHub Actions قبل التغييرات
+
+- التشغيل: [Run #36](https://github.com/abdallah1mohmmed2/Mohaseb-waseet/actions/runs/45213697311)
+- Commit: `fb1aa6177dbbabea79edbf23f7e9844f3385bc5e`
+- Workflow conclusion: `success`
+- Analyze: `success`
+- Full Flutter test step: `success`
+- Android Debug APK build: `success`
+- رفع Artifact: `success`
+
+هذه نتيجة سابقة لمرحلة القياس، ولا تثبت نجاح أي تغييرات لاحقة. يلزم تشغيل جديد بعد التعديلات.
+
+## 3. الملفات التي تمت مراجعتها
+
+### المزامنة والوصول
+
+- `lib/core/sync/firestore_sync_pull.dart`
+- `lib/core/sync/firestore_sync_transport.dart`
+- `lib/core/sync/sync_engine.dart`
+- `lib/core/sync/sync_runtime.dart`
+- `lib/core/sync/sync_coordinator.dart`
+- `lib/core/sync/sync_hooks.dart`
+- `lib/core/sync/tenant_access_service.dart`
+- `lib/core/sync/tenant_context.dart`
+- `lib/core/sync/firebase_connectivity_diagnostics.dart`
+- `lib/core/sync/firestore_instance.dart`
+- `lib/core/admin/admin_provisioning_service.dart`
+- `lib/core/storage/sqlite_store.dart`
+- `lib/core/store/app_store.dart`
+
+### المصادقة والواجهات
+
+- `lib/features/auth/data/firebase_auth_service.dart`
+- `lib/features/auth/data/local_auth_session.dart`
+- `lib/features/auth/presentation/login_page.dart`
+- `lib/features/auth/presentation/session_pages.dart`
+- `lib/features/auth/presentation/tenant_gate.dart`
+- `lib/features/dashboard/presentation/admin_management_page.dart`
+- `lib/features/dashboard/presentation/dashboard_page.dart`
+
+تم فحص شجرة المشروع التي تضم 96 ملف Dart. عمليات Firestore المباشرة التي ظهرت في الفحص متمركزة في الملفات المحددة أعلاه، بينما عمليات SQLite المحلية في المستودعات الأخرى ليست عمليات Firestore.
+
+## 4. جرد عمليات Firestore
+
+| العملية | الملف | المجموعة/المسار | متى تنفذ | العدد البرمجي المتوقع | ملاحظات |
+|---|---|---|---|---:|---|
+| Query/Read | `tenant_gate.dart` | `tenants/{tenant}/members/{uid}` | التحقق من العضوية عند فتح المؤسسة | 1 | Server read؛ عند unavailable أو deadline قد ينتقل لمسار REST احتياطي |
+| Read | `tenant_gate.dart` | `tenants/{tenant}/settings/app_control` | كل تحقق من المؤسسة | 1 | قراءة إعداد الوصول |
+| Read | `tenant_access_service.dart` | `users/{uid}` | ربط المستخدم بمؤسسة عند الدخول لغير المدير العام | 1 | Server read؛ لا تنفذ إذا كان المستخدم مديراً عاماً وفق السياسة الحالية |
+| Read | `tenant_access_service.dart` | `tenants/{tenant}/members/{uid}` | عند استدعاء currentRole | 1 | ليست جزءاً مؤكداً من كل دخول؛ تعتمد على المستدعي |
+| Query | `tenant_access_service.dart` | `tenants/{tenant}/notifications` | فتح الإشعارات | 2 | استعلام all واستعلام recipientUid، وكل منهما limit 50؛ تُزال المكررات محلياً |
+| Query/Read | `firestore_sync_pull.dart` | 19 مجموعة مؤسسية + `settings` | configureAndStart عند الدخول/استعادة الجلسة | **20** | استعلامات Server كاملة دون cursor أو pagination في المسار الحالي |
+| Batch Write | `firestore_sync_transport.dart` | مجموعة الكيان داخل المؤسسة | عند وجود Outbox pending | طلب واحد لكل عنصر؛ دفعات حتى 450 | كل عنصر ينفذ batch.set؛ لا يوجد مقارنة payload مع الخادم قبل الكتابة |
+| Read + Write | `admin_provisioning_service.dart` | `tenants` | إنشاء مؤسسة | 1 قراءة + 1 كتابة | فحص وجود المعرف ثم إنشاء المستند |
+| Read + Batch Write | `admin_provisioning_service.dart` | `tenants`, `users`, `members` | ربط مستخدم بمؤسسة | 2 قراءة + 2 كتابة | قراءة المؤسسة والمستخدم ثم batch.set لمستند المستخدم والعضوية |
+| Query | `admin_management_page.dart` | `tenants` | طلب قائمة المؤسسات عند إنشاء مستخدم | 1 | limit 100 |
+| Listener | `admin_management_page.dart` | `tenants` | فتح تبويب المؤسسات | 1 listener | القراءة الأولى والتغييرات اللاحقة تعتمد على عدد المستندات والتغييرات |
+| Query | `admin_management_page.dart` | `tenants` | فتح تبويب المستخدمين | 1 | limit 100؛ FutureBuilder |
+| Listener | `admin_management_page.dart` | `tenants/{tenant}/members` | عرض أعضاء المؤسسة | 1 listener | القراءة الأولى والتغييرات اللاحقة تعتمد على المستندات المتغيرة |
+| REST Read محتمل | `firebase_connectivity_diagnostics.dart` | مستند المؤسسة الأب | عند طلب فحص الاتصال يدوياً | 1 | HTTP GET؛ قد يرجع 403 بسبب حماية المستند الأب |
+| Query/Read + REST fallback | `firebase_connectivity_diagnostics.dart` | `members/{uid}` | عند طلب فحص الاتصال يدوياً | حتى 3 محاولات SDK ثم REST عند الفشل | مسار تشخيص يدوي وليس دورة تشغيل عادية |
+
+### ملاحظات المصادقة
+
+- `FirebaseAuth.signInWithEmailAndPassword` و`createUserWithEmailAndPassword` و`signOut` و`authStateChanges` و`getIdToken` عمليات Firebase Authentication وليست Firestore document reads.
+- لا تُضاف هذه العمليات إلى عداد قراءات Firestore.
+- `SyncEngine` و`SyncOutboxRepository` ينفذان عمليات SQLite محلية؛ الاتصال السحابي الفعلي في `FirestoreSyncTransport.push`.
+
+## 5. نتائج مراجعة السحب والرفع
+
+### السحب
+
+خريطة `FirestoreSyncPull._collections` تحتوي 19 مجموعة: parties, sales, payments, inventory, daily_taxes, cash_boxes, cash_movements, account_movements, seller_settlements, ledger_entries, expense_accounts, expenses, settlements, users, audit_logs, daily_closings, fiscal_years, fiscal_archives, opening_balances. ثم استعلام إضافي على settings. الإجمالي الصحيح من المصدر: 20 استعلاماً.
+
+كل استعلام يستخدم `GetOptions(source: Source.server)` ويسترجع مستندات المجموعة كاملة. لا يوجد حالياً مؤشر تغييرات أو pagination في هذا المسار.
+
+### إعادة تجهيز Outbox
+
+- `SyncRuntime.configureAndStart` يربط `SyncHooks.onCommit = queueLocalSnapshot`.
+- `AppStore._commit` و`_commitIncremental` يستدعيان `SyncHooks.notifyCommit()`.
+- `queueLocalSnapshot` يستدعي `enqueueFullSyncSnapshotForRuntime`.
+- `_enqueueFullSyncSnapshot` يمر على جميع القوائم المحلية ويجهز upsert لعناصرها، بالإضافة إلى pending deletes والإعدادات.
+- `SyncOutboxRepository.enqueue` يستخدم معرفاً ثابتاً من نوع collection:id، لكن `ConflictAlgorithm.replace` يستبدل payload ويعيد status إلى pending حتى لو كان الحدث السابق synced.
+- `SyncEngine.runOnce` يأخذ حتى 100 عنصر في الدورة.
+- `FirestoreSyncTransport.push` يرفع كل عنصر في دفعة باستخدام `batch.set(..., merge: true)` ويضيف serverReceivedAt.
+
+**النتيجة المؤكدة برمجياً:** كل حفظ بعد تفعيل hook يعيد تجهيز لقطة محلية كاملة إلى Outbox، ويعيد العناصر ذات المعرفات المتطابقة إلى pending. وبذلك يمكن إعادة كتابة مستندات لم تتغير عند دفع هذه العناصر. لم يتم بعد قياس عدد الكتابات الفعلية في جلسة استخدام.
+
+### الحذف وإعادة الإرسال
+
+- عملية Outbox المسماة delete لا تستدعي Firestore DocumentReference.delete؛ بل تضيف `deleted=true` ثم تستخدم batch.set. لذلك هي كتابة/حذف منطقي وليست عملية حذف Firestore فعلية.
+- معرف المستند الثابت يقلل إنشاء مستندات مكررة عند إعادة إرسال العنصر نفسه، لكنه لا يمنع احتساب كتابة تحديث متكررة.
+- توجد مخاطرة سباق تستحق اختباراً: قد يعاد استبدال Outbox item أثناء وجود نسخة قديمة منه قيد الرفع، ثم تُعلّم markSynced بالمعرف نفسه. لا يتم تعديل هذا المسار قبل اختبار مصمم لإثبات السلوك.
+
+## 6. حماية البيانات المحلية والسحابية
+
+السلوك الحالي في `SyncRuntime.configureAndStart` يحافظ على البيانات المحلية: إذا أعاد السحب بيانات سحابية ووجدت قاعدة محلية محمية، يتوقف بدء المزامنة الصادرة ويترك النسختين دون دمج تلقائي. يجب الحفاظ على هذا القفل وعدم تجاوزه بغرض تقليل الاستهلاك أو تفعيل المزامنة.
+
+## 7. القياس الفعلي — الحالة عند إنشاء هذه الوثيقة
+
+- لم يتم تركيب نظام القياس المحلي بعد.
+- لا توجد أرقام baseline من جلسات تشغيل اصطناعية حتى الآن.
+- لم يتم تسجيل مستندات مقروءة أو كتابات فعلية أو بايتات من SDK بعد.
+- لم يتم الوصول إلى Firebase Console أو تصدير usage/billing؛ لذلك لا توجد أرقام موثقة للقراءات والكتابات المفوترة أو تكلفة نقدية.
+- عدد استعلامات SDK لا يساوي تلقائياً عدد القراءات المفوترة.
+- قياس bytes في التطبيق سيكون تقديراً لحجم JSON/الحمولة، وليس قياساً لشبكة النقل الفعلية.
+
+## 8. مصادر الاستهلاك ذات الأولوية
+
+1. **P0 مثبت برمجياً، لم يقس بعد:** إعادة تجهيز snapshot كامل عند كل commit محلي وإعادة pending للعناصر نفسها.
+2. **P1 مثبت برمجياً:** السحب الكامل لعشرين استعلاماً عند تهيئة المؤسسة، مع تنزيل كل مستندات المجموعات.
+3. **P2:** مستمعو إدارة المؤسسات والأعضاء، وطلبات قائمة المؤسسات.
+4. **P2:** استعلاما الإشعارات عند فتحها.
+5. **تشخيص يدوي:** فحص الاتصال قد يقرأ مستندات عبر SDK/REST، لذلك يجب إدخاله في القياس حتى لا يختلط بالاستهلاك التشغيلي المعتاد.
+
+## 9. حدود ما تم إثباته
+
+- ثبت وجود مسار إعادة تجهيز Outbox، ولم يثبت بعد عدد الكتابات الفعلية أو مقدار التكلفة الناتجة عنه.
+- ثبت وجود 20 استعلاماً في السحب الكامل، ولم يثبت عدد المستندات التي تعيدها بيانات المؤسسة الفعلية.
+- لم يتم اختبار عميلين أو اختبار Firebase Emulator/مشروع اختباري.
+- لم يتم قياس الفوترة من Firebase Console.
+- لا يجوز استنتاج سعر بالدولار قبل معرفة منطقة Firestore وخطة الفوترة والاستخدام الفعلي.
+
+## 10. المرحلة التالية
+
+1. إضافة سجل قياس SQLite محلي فقط، مع حجب payload وUID والبريد والمبالغ ومعرفات العملاء.
+2. ربط عمليات القراءة والكتابة والحذف والاستماع وإعادة المحاولة بالمقياس، بما في ذلك مسارات الإدارة والتشخيص.
+3. إضافة شاشة تشخيص محمية من داخل الصفحة وخدمة البيانات باستخدام `TenantAccessService.isSuperAdmin` الحالية، لا بمجرد إخفاء زر.
+4. إضافة اختبارات وحدات تثبت عدم اتصال خدمة القياس بـFirebase وعدم تخزين محتوى المستندات.
+5. تشغيل سيناريوهات اصطناعية وتسجيل baseline قبل أي تعديل على Outbox أو Pull.
+6. مقارنة baseline مع Firebase Console عندما تتاح بيانات usage/billing.
+7. بعد إثبات النتائج فقط، تنفيذ تحسينات P0/P1 على مراحل منفصلة مع اختبارات عدم الفقد والتكرار وتعدد الأجهزة.
+
+## 11. سجل الإنجاز
+
+| المرحلة | النتيجة | Commit |
+|---|---|---|
+| التحقق من الفرع وPR وCI | مكتمل؛ Run #36 ناجح على commit الأساس | `fb1aa6177dbbabea79edbf23f7e9844f3385bc5e` |
+| مراجعة مسارات السحب والرفع وOutbox | مكتمل على مستوى المصدر | `fb1aa6177dbbabea79edbf23f7e9844f3385bc5e` |
+| جرد عمليات Firestore المباشرة | جرد أولي من شجرة ملفات Dart؛ يحتاج تأكيداً اختبارياً بعد تركيب instrumentation | `fb1aa6177dbbabea79edbf23f7e9844f3385bc5e` |
+| القياس المحلي وواجهة المدير العام | لم يبدأ بعد | — |
+| baseline للسيناريوهات | لم يبدأ بعد | — |
+| تحسين التكلفة | ممنوع قبل baseline | — |
+
+## 12. تعليمات الاستكمال دون تكرار
+
+- استمر على `feature/dashboard-floating-quick-actions-2026-11-23` فقط.
+- لا تنشئ فرعاً جديداً، ولا تدمج PR #3، ولا تعدل main.
+- ابدأ بقراءة هذه الوثيقة ثم قارن الملفات مع commit الحالي قبل أي تعديل.
+- لا تغير سلوك المزامنة أو حماية البيانات المحلية قبل قياس baseline واختبارات السلامة.
+- لا ترفع قواعد بيانات أو سجلات حقيقية.
+- بعد كل مرحلة، حدّث هذا الملف والوثائق ذات الصلة مع commit ونتائج الاختبارات وActions.
