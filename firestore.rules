@@ -130,6 +130,9 @@ service cloud.firestore {
           'users',
           'audit_logs',
           'daily_closings',
+          'fiscal_years',
+          'fiscal_archives',
+          'opening_balances',
           'settings'
         ]
         && !(collection == 'settings' && documentId == 'app_control');
@@ -153,6 +156,9 @@ service cloud.firestore {
           'users',
           'audit_logs',
           'daily_closings',
+          'fiscal_years',
+          'fiscal_archives',
+          'opening_balances',
           'settings'
         ]
         && !(collection == 'settings' && documentId == 'app_control');
