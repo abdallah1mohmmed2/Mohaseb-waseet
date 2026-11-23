@@ -15,13 +15,12 @@ Future<void> showQuickFormSheet({
     backgroundColor: Theme.of(context).colorScheme.surface,
     builder: (sheetContext) {
       final media = MediaQuery.of(sheetContext);
-      return AnimatedPadding(
+      return AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
-        padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
-        child: SizedBox(
-          height: media.size.height * .88,
-          child: Column(
+        height: (media.size.height * .88 - media.viewInsets.bottom)
+            .clamp(media.size.height * .45, media.size.height * .88),
+        child: Column(
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 4, 18, 14),
@@ -49,7 +48,6 @@ Future<void> showQuickFormSheet({
               Expanded(child: child),
             ],
           ),
-        ),
       );
     },
   );
