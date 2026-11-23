@@ -22,6 +22,8 @@ Future<void> _pumpActions(
 }) async {
   tester.view.physicalSize = const Size(320, 700);
   tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -45,10 +47,6 @@ Future<void> _pumpActions(
 }
 
 void main() {
-  tearDown(() {
-    // إعادة أبعاد العرض الافتراضية بين الاختبارات.
-  });
-
   testWidgets('seller actions include sale, inventory and account above name',
       (tester) async {
     String? selectedRole;
