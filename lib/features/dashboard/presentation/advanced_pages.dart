@@ -1,4 +1,5 @@
 import 'report_period_filter.dart';
+import 'quick_form_sheet.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -379,6 +380,186 @@ class _ExpenseFilterCard extends StatelessWidget {
           ]),
         ),
       );
+}
+
+/// فورم إضافة مصروف سريع يستخدم نفس AdvancedStore.addExpense المستخدم في الصفحة الأصلية.
+Future<void> showQuickExpenseForm(BuildContext context) {
+  return showQuickFormSheet(
+    context: context,
+    title: 'إضافة مصروف',
+    icon: Icons.money_off_rounded,
+    child: const _QuickExpenseForm(),
+  );
+}
+
+class _QuickExpenseForm extends StatefulWidget {
+  const _QuickExpenseForm();
+
+  @override
+  State<_QuickExpenseForm> createState() => _QuickExpenseFormState();
+}
+
+class _QuickExpenseFormState extends State<_QuickExpenseForm> {
+  final _category = TextEditingController();
+  final _amount = TextEditingController();
+  final _description = TextEditingController();
+  String? _source;
+  bool _saving = false;
+
+  Map<String, String> get _sources {
+    final app = AppStore.instance;
+    return {
+      for (final box in app.cashBoxes.where((box) => box.active))
+        'cash:${box.id}': 'صندوق: ${box.name}',
+      for (final party in app.parties.where((party) => party.active))
+        'account:${party.id}': 'حساب: ${party.name}',
+    };
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _source = _sources.keys.firstOrNull;
+  }
+
+  @override
+  void dispose() {
+    _category.dispose();
+    _amount.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final value = double.tryParse(_amount.text.trim());
+    if (value == null || value <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('أدخل مبلغاً صحيحاً أكبر من صفر')),
+      );
+      return;
+    }
+    final selectedSource = _source;
+    if (selectedSource == null || !_sources.containsKey(selectedSource)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('اختر مصدر دفع للمصروف')),
+      );
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final parts = selectedSource.split(':');
+      await AdvancedStore.instance.addExpense(
+        category: _category.text,
+        amount: value,
+        description: _description.text,
+        sourceType: parts.first,
+        sourceId: parts.sublist(1).join(':'),
+      );
+      if (!mounted) return;
+      _category.clear();
+      _amount.clear();
+      _description.clear();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم تسجيل المصروف وترحيله بنجاح')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sources = _sources;
+    if (_source != null && !sources.containsKey(_source)) {
+      _source = sources.keys.firstOrNull;
+    }
+    return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _category,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'حساب المصروف',
+                    hintText: 'مثال: البيت أو المفرش',
+                    prefixIcon: Icon(Icons.category_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _amount,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(
+                    labelText: 'المبلغ (${AppStore.instance.currency})',
+                    prefixIcon: const Icon(Icons.payments_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _source,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'مصدر الدفع',
+                    prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                  ),
+                  items: sources.entries
+                      .map((entry) => DropdownMenuItem(
+                            value: entry.key,
+                            child: Text(entry.value),
+                          ))
+                      .toList(),
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() => _source = value),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _description,
+                  minLines: 2,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'الوصف أو البيان',
+                    prefixIcon: Icon(Icons.notes_outlined),
+                    alignLabelWithHint: true,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _save,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.save_outlined),
+                  label: Text(_saving ? 'جارٍ الحفظ...' : 'حفظ المصروف'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class ExpensesPage extends StatefulWidget {
@@ -2291,6 +2472,202 @@ class _ChartMetric extends StatelessWidget {
             Text('${formatWholeDown(value)} ${AppStore.instance.currency}',
                 style: TextStyle(color: color, fontWeight: FontWeight.w800))
           ])));
+}
+
+/// فورم ضريبة يومية سريع يعيد استخدام AppStore.addDailyTax وقيده المحاسبي الأصلي.
+Future<void> showQuickDailyTaxForm(BuildContext context) {
+  return showQuickFormSheet(
+    context: context,
+    title: 'إضافة ضريبة',
+    icon: Icons.receipt_long_rounded,
+    child: const _QuickDailyTaxForm(),
+  );
+}
+
+class _QuickDailyTaxForm extends StatefulWidget {
+  const _QuickDailyTaxForm();
+
+  @override
+  State<_QuickDailyTaxForm> createState() => _QuickDailyTaxFormState();
+}
+
+class _QuickDailyTaxFormState extends State<_QuickDailyTaxForm> {
+  final _amount = TextEditingController();
+  final _paidAmount = TextEditingController();
+  final _description = TextEditingController();
+  DateTime _selectedDate = DateTime.now();
+  String? _cashBoxId;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _paidAmount.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      initialDate: _selectedDate,
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _selectedDate = DateTime(picked.year, picked.month, picked.day);
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final due = double.tryParse(_amount.text.trim());
+    final paid = _paidAmount.text.trim().isEmpty
+        ? 0.0
+        : double.tryParse(_paidAmount.text.trim());
+    if (due == null || due <= 0 || paid == null || paid < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('أدخل قيمة ضريبة ومسلّمات صحيحة')),
+      );
+      return;
+    }
+    if (paid > 0 && (_cashBoxId == null || _cashBoxId!.isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('اختر الصندوق الذي سُلّمت منه الضريبة')),
+      );
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      await AppStore.instance.addDailyTax(
+        amount: due,
+        paidAmount: paid,
+        date: _selectedDate,
+        description: _description.text,
+        cashBoxId: paid > 0 ? (_cashBoxId ?? '') : '',
+      );
+      if (!mounted) return;
+      _amount.clear();
+      _paidAmount.clear();
+      _description.clear();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم تسجيل الضريبة وترحيل قيدها بنجاح')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  String _dateLabel(DateTime value) =>
+      '${value.year}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final store = AppStore.instance;
+    final activeBoxes = store.cashBoxes.where((box) => box.active).toList();
+    if (_cashBoxId != null && !activeBoxes.any((box) => box.id == _cashBoxId)) {
+      _cashBoxId = null;
+    }
+    _cashBoxId ??= activeBoxes.firstOrNull?.id;
+
+    return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _saving ? null : _pickDate,
+                  icon: const Icon(Icons.calendar_today_outlined),
+                  label: Text('تاريخ الضريبة: ${_dateLabel(_selectedDate)}'),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'دخل المصلح قبل الضريبة: ${money(store.brokerIncomeForDate(_selectedDate))}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _amount,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'مستحقات الضريبة لهذا اليوم',
+                    helperText: 'تُسجّل سواء تم تسليمها أم لا',
+                    prefixIcon: Icon(Icons.receipt_long_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _paidAmount,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'المسلّمات الفعلية من الضريبة',
+                    helperText: 'اتركه صفراً إذا لم يتم التسليم',
+                    prefixIcon: Icon(Icons.payments_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _description,
+                  decoration: const InputDecoration(
+                    labelText: 'البيان',
+                    prefixIcon: Icon(Icons.notes_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _cashBoxId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'الصندوق الذي تم دفع الضريبة منه',
+                    prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                  ),
+                  items: activeBoxes
+                      .map((box) => DropdownMenuItem(
+                            value: box.id,
+                            child: Text('${box.name} — ${money(store.cashBalance(box.id))}'),
+                          ))
+                      .toList(),
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() => _cashBoxId = value),
+                ),
+                const SizedBox(height: 18),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _save,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.save_outlined),
+                  label: Text(_saving ? 'جارٍ الحفظ...' : 'حفظ الضريبة'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class DailyTaxPage extends StatefulWidget {
