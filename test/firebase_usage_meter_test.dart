@@ -81,6 +81,17 @@ void main() {
     expect(events.single.containsKey('amount'), isFalse);
   });
 
+  test('records local scenarios with zero Firebase operation counters', () async {
+    await meter.recordScenario('فتح التقارير', reason: 'فلترة محلية');
+    final events = await meter.loadEvents();
+    expect(events, hasLength(1));
+    expect(events.single['operation'], 'Scenario');
+    expect(events.single['sdk_calls'], 0);
+    expect(events.single['query_count'], 0);
+    expect(events.single['documents_read'], 0);
+    expect(events.single['source'], 'Local');
+  });
+
   test('reset clears local events and records reset time', () async {
     await meter.record(
       scenario: 'فتح الصفحة الرئيسية',

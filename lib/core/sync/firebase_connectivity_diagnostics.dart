@@ -63,8 +63,8 @@ class FirebaseConnectivityDiagnostics {
       ));
       final detail = body.length > 240 ? body.substring(0, 240) : body;
       return 'REST membership: HTTP ${response.statusCode}\\n$detail';
-    } catch (error) {
-      return 'REST membership: فشل ($error)';
+    } catch (_) {
+      return 'REST membership: تعذر الاتصال بالخادم';
     } finally {
       client.close(force: true);
     }
@@ -94,8 +94,7 @@ class FirebaseConnectivityDiagnostics {
         lines.add('2) جلسة المستخدم: غير موجودة');
       } else {
         lines.add('2) جلسة المستخدم: موجودة');
-        lines.add('البريد: ${user.email ?? 'غير معروف'}');
-        lines.add('UID: ${user.uid}');
+        lines.add('حساب Firebase موثق: ${user.emailVerified ? 'نعم' : 'لا'}');
       }
     } catch (error) {
       ok = false;
@@ -179,7 +178,7 @@ class FirebaseConnectivityDiagnostics {
     }
 
     if (user != null) {
-      final path = '/tenants/$tenantId/members/${user.uid}';
+      const path = '/tenants/{tenantId}/members/{uid}';
       try {
         await _firestore.enableNetwork();
         DocumentSnapshot<Map<String, dynamic>>? snapshot;
@@ -254,11 +253,11 @@ class FirebaseConnectivityDiagnostics {
         ok = false;
         lines.add('5) قراءة العضوية: ${error.code}');
         lines.add('المسار: $path');
-        lines.add('تفصيل: ${error.message ?? 'بدون رسالة'}');
+        lines.add('رمز الخطأ: ${error.code}');
         lines.add(await _probeMembership(user, tenantId));
       } catch (error) {
         ok = false;
-        lines.add('5) قراءة العضوية: فشل ($error)');
+        lines.add('5) قراءة العضوية: فشل غير مصنف');
         lines.add('المسار: $path');
       }
     } else {

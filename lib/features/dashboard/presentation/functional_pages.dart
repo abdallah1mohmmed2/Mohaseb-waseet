@@ -29,6 +29,7 @@ import '../../auth/presentation/login_page.dart';
 import '../../../core/sync/sync_runtime.dart';
 import '../../../core/sync/tenant_context.dart';
 import '../../../core/sync/tenant_access_service.dart';
+import '../../../core/sync/firebase_usage_meter.dart';
 import 'report_period_filter.dart';
 import '../../../core/utils/number_formatters.dart';
 import 'admin_management_page.dart';
@@ -58,6 +59,13 @@ class PartiesPage extends StatefulWidget {
 class _PartiesPageState extends State<PartiesPage> {
   String query = '';
   String partyFilter = 'الكل';
+  bool _searchScenarioRecorded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(FirebaseUsageMeter.instance.recordScenario('فتح سجل الأطراف'));
+  }
   @override
   Widget build(BuildContext context) {
     final store = AppStoreScope.of(context);
@@ -80,8 +88,19 @@ class _PartiesPageState extends State<PartiesPage> {
           label: const Text('طرف جديد')),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         TextField(
-            onChanged: (value) =>
-                setState(() => query = value.trim().toLowerCase()),
+            onChanged: (value) {
+              final hasQuery = value.trim().isNotEmpty;
+              if (hasQuery && !_searchScenarioRecorded) {
+                _searchScenarioRecorded = true;
+                unawaited(FirebaseUsageMeter.instance.recordScenario(
+                  'البحث عن طرف',
+                  reason: 'بحث محلي داخل SQLite',
+                ));
+              } else if (!hasQuery) {
+                _searchScenarioRecorded = false;
+              }
+              setState(() => query = value.trim().toLowerCase());
+            },
             decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search),
                 hintText: 'بحث بالاسم أو الهاتف')),
@@ -936,6 +955,7 @@ class _ReportsPageState extends State<ReportsPage> {
   late final TextEditingController maxAmountController;
   Future<List<ReportTable>>? _reportsFuture;
   String _reportsFutureKey = '';
+  bool _reportSearchScenarioRecorded = false;
   String _summaryKey = '';
   double _filteredGross = 0;
   double _filteredExpenses = 0;
@@ -943,6 +963,7 @@ class _ReportsPageState extends State<ReportsPage> {
   @override
   void initState() {
     super.initState();
+    unawaited(FirebaseUsageMeter.instance.recordScenario('فتح التقارير'));
     queryController = TextEditingController();
     minAmountController = TextEditingController();
     maxAmountController = TextEditingController();
@@ -955,6 +976,16 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   void _onTextFilterChanged() {
+    final hasQuery = queryController.text.trim().isNotEmpty;
+    if (hasQuery && !_reportSearchScenarioRecorded) {
+      _reportSearchScenarioRecorded = true;
+      unawaited(FirebaseUsageMeter.instance.recordScenario(
+        'البحث داخل التقارير',
+        reason: 'فلترة محلية للتقارير',
+      ));
+    } else if (!hasQuery) {
+      _reportSearchScenarioRecorded = false;
+    }
     _filterDebounce?.cancel();
     _filterDebounce = Timer(const Duration(milliseconds: 280), () {
       if (mounted) setState(() {});
@@ -3542,6 +3573,10 @@ class SaleDetailsPage extends StatelessWidget {
             FilledButton(
               onPressed: () async {
                 try {
+                  unawaited(FirebaseUsageMeter.instance.recordScenario(
+                    'تعديل عملية',
+                    reason: 'حفظ تعديل سجل بيع محلي',
+                  ));
                   await AppStore.instance.updateSale(
                       saleId: sale.id,
                       quantity: double.parse(quantity.text),
@@ -3588,6 +3623,10 @@ class SaleDetailsPage extends StatelessWidget {
                   FilledButton(
                       onPressed: () async {
                         try {
+                          unawaited(FirebaseUsageMeter.instance.recordScenario(
+                            'تسجيل دفعة أو قبض',
+                            reason: 'حفظ دفعة على عملية بيع',
+                          ));
                           await AppStoreScope.of(context).addPayment(
                               saleId: sale.id,
                               amount: double.parse(amount.text),
@@ -4179,6 +4218,10 @@ class _DirectPaymentPageState extends State<DirectPaymentPage> {
     try {
       final sourceParts = source!.split(':');
       final destinationParts = destination!.split(':');
+      unawaited(FirebaseUsageMeter.instance.recordScenario(
+        'تسجيل دفعة أو قبض',
+        reason: 'حفظ حركة قبض أو تحويل محلية',
+      ));
       await AppStoreScope.of(context).addPaymentTransfer(
           sourceId: sourceParts.sublist(1).join(':'),
           sourceType: sourceParts.first,
@@ -7030,6 +7073,10 @@ class _TransactionEntryPageState extends State<TransactionEntryPage> {
   void initState() {
     super.initState();
     _selectedTab = widget.initialTab.clamp(0, 1).toInt();
+    unawaited(FirebaseUsageMeter.instance.recordScenario(
+      _selectedTab == 0 ? 'فتح نموذج البيع' : 'فتح نموذج القبض',
+      reason: 'فتح نموذج الإدخال المحلي',
+    ));
   }
 
   @override
@@ -7059,7 +7106,14 @@ class _TransactionEntryPageState extends State<TransactionEntryPage> {
                 ],
                 selected: {_selectedTab},
                 onSelectionChanged: (selection) {
-                  setState(() => _selectedTab = selection.first);
+                  final nextTab = selection.first;
+                  if (nextTab != _selectedTab) {
+                    unawaited(FirebaseUsageMeter.instance.recordScenario(
+                      nextTab == 0 ? 'فتح نموذج البيع' : 'فتح نموذج القبض',
+                      reason: 'تبديل نوع نموذج الإدخال',
+                    ));
+                  }
+                  setState(() => _selectedTab = nextTab);
                 },
                 showSelectedIcon: false,
                 expandedInsets: EdgeInsets.zero,
@@ -7215,6 +7269,10 @@ class _EmbeddedSaleFormState extends State<_EmbeddedSaleForm> {
         roleLabel: 'العميل',
       );
       if (customerId == null) return;
+      unawaited(FirebaseUsageMeter.instance.recordScenario(
+        'إضافة عملية بيع',
+        reason: 'حفظ عملية بيع محلياً',
+      ));
       await store.addSale(
         sellerId: sellerId!,
         customerId: customerId!,

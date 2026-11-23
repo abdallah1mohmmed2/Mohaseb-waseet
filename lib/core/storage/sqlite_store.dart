@@ -787,6 +787,7 @@ class SqliteStore {
     _db = database;
     await _createDocumentsTable(database);
     await _createRelationalSchema(database);
+    await _createFirebaseUsageSchema(database);
     await _setSchemaVersion(database, relationalVersion);
   }
 

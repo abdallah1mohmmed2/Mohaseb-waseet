@@ -101,7 +101,7 @@ class _FirebaseUsageDiagnosticsPageState
       final file = File(
           '${directory.path}/firebase_usage_diagnostics_${DateTime.now().millisecondsSinceEpoch}.json');
       await file.writeAsString(
-          const JsonEncoder.withIndent('  ').convert(payload));
+          JsonEncoder.withIndent('  ').convert(payload));
       await Share.shareXFiles(
         [XFile(file.path)],
         text: 'تقرير تشخيص استهلاك Firebase المحلي',
@@ -337,7 +337,7 @@ class _FirebaseUsageDiagnosticsPageState
                           _metric('الحجم التقريبي',
                               _bytes(_sum('approximate_bytes')), Icons.data_usage),
                           _metric('المحاولات الفاشلة',
-                              '${_events.where((e) => (e['success'] as num?)?.toInt() == 0).fold<int>(0, (s, e) => s + ((e['attempts'] as num?)?.toInt() ?? 1))}',
+                              '${_events.where((e) => (e['success'] as num?)?.toInt() == 0).length}',
                               Icons.warning_amber),
                           _metric('إعادات المحاولة', '${_sum('retry_count')}',
                               Icons.replay),

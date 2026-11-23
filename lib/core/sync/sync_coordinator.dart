@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
 import 'sync_engine.dart';
+import 'firebase_usage_meter.dart';
 
 /// يشغل دورة مزامنة عند عودة الشبكة، مع تشغيل يدوي بعد حفظ عملية جديدة.
 class SyncCoordinator {
@@ -18,6 +19,7 @@ class SyncCoordinator {
   StreamSubscription<List<ConnectivityResult>>? _subscription;
   bool _started = false;
   bool _disposed = false;
+  bool? _wasOnline;
   Future<SyncRunResult>? _inFlight;
 
   void start() {
@@ -25,6 +27,18 @@ class SyncCoordinator {
     _started = true;
     _subscription = _connectivity.onConnectivityChanged.listen((results) {
       final online = results.any((result) => result != ConnectivityResult.none);
+      if (_wasOnline == false && online) {
+        unawaited(FirebaseUsageMeter.instance.recordScenario(
+          'عودة الاتصال',
+          reason: 'عودة الشبكة وتشغيل مزامنة Outbox',
+        ));
+      } else if (_wasOnline == true && !online) {
+        unawaited(FirebaseUsageMeter.instance.recordScenario(
+          'انقطاع الاتصال',
+          reason: 'انقطاع الشبكة أثناء الجلسة',
+        ));
+      }
+      _wasOnline = online;
       if (online) unawaited(runNow());
     });
   }

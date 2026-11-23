@@ -1,4 +1,6 @@
 import 'report_period_filter.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 
@@ -13,6 +15,7 @@ import '../../../core/messaging/customer_messaging_service.dart';
 import 'widgets/ledger_daily_invoice_list.dart';
 import '../../../core/utils/number_formatters.dart';
 import '../../../core/sync/tenant_access_service.dart';
+import '../../../core/sync/firebase_usage_meter.dart';
 
 class AdvancedUsersPage extends StatelessWidget {
   const AdvancedUsersPage({super.key});
@@ -1230,6 +1233,15 @@ class CurrentAccountPartyPage extends StatefulWidget {
 
 class _CurrentAccountPartyPageState extends State<CurrentAccountPartyPage> {
   String? _selectedPartyId;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(FirebaseUsageMeter.instance.recordScenario(
+      'فتح حساب طرف',
+      reason: 'فتح كشف حساب محلي',
+    ));
+  }
   DateTime? from;
 
   String get _activePartyId => _selectedPartyId ?? widget.accountId;

@@ -49,20 +49,21 @@ class FirebaseUsageMeter {
       final db = await _databaseProvider();
       final now = DateTime.now().toUtc().toIso8601String();
       final session = _sessionId ??= const Uuid().v4();
-      await db.insert(
-        'firebase_usage_sessions',
-        {'id': session, 'started_at': now, 'last_event_at': now},
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
-      await db.update(
-        'firebase_usage_sessions',
-        {'last_event_at': now},
-        where: 'id = ?',
-        whereArgs: [session],
-      );
-      await db.insert(
-        'firebase_usage_events',
-        {
+      await db.transaction((tx) async {
+        await tx.insert(
+          'firebase_usage_sessions',
+          {'id': session, 'started_at': now, 'last_event_at': now},
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        await tx.update(
+          'firebase_usage_sessions',
+          {'last_event_at': now},
+          where: 'id = ?',
+          whereArgs: [session],
+        );
+        await tx.insert(
+          'firebase_usage_events',
+          {
           'id': const Uuid().v4(),
           'occurred_at': now,
           'session_id': session,
@@ -82,13 +83,25 @@ class FirebaseUsageMeter {
           'success': success ? 1 : 0,
           'reason': _short(reason, 120),
           'error_code': _short(errorCode, 48),
-        },
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      });
     } catch (_) {
       // Diagnostics must never interrupt business or synchronization flows.
     }
   }
+
+  Future<void> recordScenario(String scenario, {String reason = 'فتح شاشة محلية'}) =>
+      record(
+        scenario: scenario,
+        collectionName: 'Local',
+        operation: 'Scenario',
+        reason: reason,
+        sdkCalls: 0,
+        queryCount: 0,
+        source: 'Local',
+      );
 
   static String _short(String value, int maxLength) {
     final clean = value.trim();

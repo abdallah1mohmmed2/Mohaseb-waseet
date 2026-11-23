@@ -6,6 +6,7 @@ import '../store/app_store.dart';
 import '../storage/sqlite_store.dart';
 import 'sync_coordinator.dart';
 import 'sync_engine.dart';
+import 'firebase_usage_meter.dart';
 import 'firestore_sync_transport.dart';
 import 'firestore_sync_pull.dart';
 import 'sync_hooks.dart';
@@ -62,6 +63,10 @@ class SyncRuntime {
       await queueLocalSnapshot();
     }
     coordinator.start();
+    unawaited(FirebaseUsageMeter.instance.recordScenario(
+      'بدء المزامنة',
+      reason: 'بدء جلسة المؤسسة بعد فحص الحماية',
+    ));
     await coordinator.runNow();
   }
 
@@ -76,6 +81,10 @@ class SyncRuntime {
       }
       await AppStore.instance.enqueueFullSyncSnapshotForRuntime(tx);
     });
+    unawaited(FirebaseUsageMeter.instance.recordScenario(
+      'حفظ محلي وتجهيز Outbox',
+      reason: 'إعادة تجهيز لقطة المزامنة بعد الحفظ',
+    ));
     final coordinator = _coordinator;
     if (coordinator != null) unawaited(coordinator.runNow());
   }

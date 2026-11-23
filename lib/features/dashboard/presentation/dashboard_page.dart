@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'functional_pages.dart';
@@ -12,6 +14,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/future_animations.dart';
 import '../../../core/utils/number_formatters.dart';
 import '../../../core/sync/tenant_access_service.dart';
+import '../../../core/sync/firebase_usage_meter.dart';
 import '../../../core/sync/sync_runtime.dart';
 
 class DashboardPage extends StatefulWidget {
@@ -23,6 +26,12 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage> {
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(FirebaseUsageMeter.instance.recordScenario('فتح الصفحة الرئيسية'));
+  }
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   List<Widget> get _pages => <Widget>[
