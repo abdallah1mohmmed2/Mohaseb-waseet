@@ -316,7 +316,7 @@ class _HomeContentState extends State<_HomeContent> {
           crossAxisCount: 3,
           crossAxisSpacing: 9,
           mainAxisSpacing: 9,
-          childAspectRatio: 1.02,
+          childAspectRatio: 1.12,
         ),
         itemBuilder: (context, index) {
           final action = actions[index];
@@ -410,7 +410,7 @@ class _HomeContentState extends State<_HomeContent> {
     final scheme = Theme.of(context).colorScheme;
     return Column(children: [
       SizedBox(
-        height: 370,
+        height: 410,
         child: PageView(
           controller: _homeCardsController,
           onPageChanged: (page) => setState(() => _homeCardsPage = page),
