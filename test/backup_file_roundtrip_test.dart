@@ -47,5 +47,8 @@ void main() {
     expect((debit - credit).abs(), lessThanOrEqualTo(0.01));
     print(
         'BACKUP_FILE_ROUNDTRIP=PASS sales=$sales taxes=$taxes ledgerDifference=${(debit - credit).abs()}');
-  });
+  },
+      skip: !File('/home/ubuntu/upload/مال.json').existsSync()
+          ? 'يتطلب ملف نسخة احتياطية محلياً غير مرفق بالمستودع.'
+          : false);
 }
