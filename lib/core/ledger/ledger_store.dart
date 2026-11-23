@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 import '../storage/sqlite_preferences.dart';
 import 'ledger_repository.dart';
 import '../storage/sqlite_store.dart';
@@ -476,6 +477,5 @@ class LedgerStore extends ChangeNotifier {
           .replaceEntries(persistedEntries);
   }
 
-  String _id(String prefix) =>
-      '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+  String _id(String prefix) => '$prefix-${const Uuid().v4()}';
 }
