@@ -124,6 +124,12 @@ service cloud.firestore {
           'account_movements',
           'seller_settlements',
           'ledger_entries',
+          'expense_accounts',
+          'expenses',
+          'settlements',
+          'users',
+          'audit_logs',
+          'daily_closings',
           'settings'
         ]
         && !(collection == 'settings' && documentId == 'app_control');
@@ -141,6 +147,12 @@ service cloud.firestore {
           'account_movements',
           'seller_settlements',
           'ledger_entries',
+          'expense_accounts',
+          'expenses',
+          'settlements',
+          'users',
+          'audit_logs',
+          'daily_closings',
           'settings'
         ]
         && !(collection == 'settings' && documentId == 'app_control');
