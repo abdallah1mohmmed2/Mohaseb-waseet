@@ -147,6 +147,8 @@ class _TenantGateState extends State<TenantGate> {
           approximateBytes: utf8.encode(body).length,
           source: 'Server',
           durationMs: restWatch.elapsedMilliseconds,
+          attempts: 2,
+          retryCount: 1,
           success: response.statusCode == 200,
           errorCode: response.statusCode == 200 ? '' : 'http-${response.statusCode}',
         ));

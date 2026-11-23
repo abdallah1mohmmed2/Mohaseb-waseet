@@ -77,9 +77,23 @@ class _AdminManagementPageState extends State<AdminManagementPage>
     required String scenario,
   }) {
     var firstSnapshot = true;
+    bool? previousFromCache;
     return stream.map((snapshot) {
       final isFirst = firstSnapshot;
       firstSnapshot = false;
+      final isServerRefresh =
+          previousFromCache == true && !snapshot.metadata.isFromCache;
+      previousFromCache = snapshot.metadata.isFromCache;
+      final changedDocuments = snapshot.docChanges
+          .where((change) => change.type != DocumentChangeType.removed)
+          .map((change) => change.doc.data())
+          .toList();
+      final documentsRead = isServerRefresh
+          ? snapshot.docs.length
+          : changedDocuments.length;
+      final measuredDocuments = isServerRefresh
+          ? snapshot.docs.map((doc) => doc.data()).toList()
+          : changedDocuments;
       unawaited(FirebaseUsageMeter.instance.record(
         scenario: scenario,
         collectionName: collectionName,
@@ -87,20 +101,22 @@ class _AdminManagementPageState extends State<AdminManagementPage>
         reason: isFirst ? 'بدء مستمع Firestore' : 'تغييرات مستمع Firestore',
         sdkCalls: isFirst ? 1 : 0,
         queryCount: isFirst ? 1 : 0,
-        documentsRead: snapshot.docChanges.length,
-        approximateBytes: FirebaseUsageMeter.estimateJsonBytes(
-            snapshot.docChanges.map((change) => change.doc.data()).toList()),
+        documentsRead: documentsRead,
+        approximateBytes:
+            FirebaseUsageMeter.estimateJsonBytes(measuredDocuments),
         source: snapshot.metadata.isFromCache ? 'Cache' : 'Server',
       ));
       return snapshot;
     }).handleError((Object error) {
+      final failedBeforeFirstSnapshot = firstSnapshot;
+      firstSnapshot = false;
       unawaited(FirebaseUsageMeter.instance.record(
         scenario: scenario,
         collectionName: collectionName,
         operation: 'Query',
         reason: 'فشل مستمع Firestore',
-        sdkCalls: 0,
-        queryCount: 0,
+        sdkCalls: failedBeforeFirstSnapshot ? 1 : 0,
+        queryCount: failedBeforeFirstSnapshot ? 1 : 0,
         source: 'Unknown',
         success: false,
         errorCode: error is FirebaseException ? error.code : 'unknown',

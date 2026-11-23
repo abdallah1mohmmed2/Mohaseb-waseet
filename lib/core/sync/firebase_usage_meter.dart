@@ -19,10 +19,32 @@ class FirebaseUsageMeter {
 
   static int estimateJsonBytes(Object? value) {
     try {
-      return utf8.encode(jsonEncode(value)).length;
+      return utf8
+          .encode(jsonEncode(value, toEncodable: _encodeForSize))
+          .length;
     } catch (_) {
       return 0;
     }
+  }
+
+  static Object? _encodeForSize(Object? value) {
+    if (value is DateTime) return value.toUtc().toIso8601String();
+    final type = value.runtimeType.toString();
+    try {
+      final dynamic item = value;
+      if (type == 'Timestamp') {
+        return item.toDate().toUtc().toIso8601String();
+      }
+      if (type == 'GeoPoint') {
+        return {'latitude': item.latitude, 'longitude': item.longitude};
+      }
+      if (type.contains('DocumentReference')) return item.path;
+      if (type.contains('FieldValue')) return '<FieldValue>';
+      if (type == 'Blob') return {'byteLength': item.bytes.length};
+    } catch (_) {
+      // Fall through to a type-safe textual estimate for unknown SDK values.
+    }
+    return value.toString();
   }
 
   /// Records metadata only. Callers must never pass document contents,

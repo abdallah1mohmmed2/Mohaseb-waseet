@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -90,6 +91,17 @@ void main() {
     expect(events.single['query_count'], 0);
     expect(events.single['documents_read'], 0);
     expect(events.single['source'], 'Local');
+  });
+
+  test('estimates Firestore timestamp and date values without storing them', () async {
+    final timestamp = Timestamp.fromDate(DateTime.utc(2026, 11, 23));
+    expect(
+      FirebaseUsageMeter.estimateJsonBytes({
+        'createdAt': timestamp,
+        'updatedAt': DateTime.utc(2026, 11, 23),
+      }),
+      greaterThan(0),
+    );
   });
 
   test('reset clears local events and records reset time', () async {

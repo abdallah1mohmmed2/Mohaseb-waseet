@@ -38,8 +38,8 @@ class FirebaseConnectivityDiagnostics {
       'https://firestore.googleapis.com/v1/projects/$projectId/databases/default/documents/tenants/${Uri.encodeComponent(tenantId)}/members/${Uri.encodeComponent(user.uid)}',
     );
     final client = HttpClient();
+    final watch = Stopwatch()..start();
     try {
-      final watch = Stopwatch()..start();
       final request =
           await client.getUrl(uri).timeout(const Duration(seconds: 10));
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
@@ -58,12 +58,28 @@ class FirebaseConnectivityDiagnostics {
         approximateBytes: utf8.encode(body).length,
         source: 'Server',
         durationMs: watch.elapsedMilliseconds,
+        attempts: 4,
+        retryCount: 1,
         success: response.statusCode == 200,
         errorCode: response.statusCode == 200 ? '' : 'http-${response.statusCode}',
       ));
-      final detail = body.length > 240 ? body.substring(0, 240) : body;
-      return 'REST membership: HTTP ${response.statusCode}\\n$detail';
+      return 'REST membership: HTTP ${response.statusCode}';
     } catch (_) {
+      watch.stop();
+      unawaited(FirebaseUsageMeter.instance.record(
+        scenario: 'تشخيص الاتصال اليدوي',
+        collectionName: 'members',
+        operation: 'Read',
+        reason: 'فشل فحص عضوية REST الاحتياطي',
+        sdkCalls: 0,
+        queryCount: 1,
+        source: 'Server',
+        durationMs: watch.elapsedMilliseconds,
+        attempts: 4,
+        retryCount: 1,
+        success: false,
+        errorCode: 'rest-error',
+      ));
       return 'REST membership: تعذر الاتصال بالخادم';
     } finally {
       client.close(force: true);
@@ -118,10 +134,10 @@ class FirebaseConnectivityDiagnostics {
 
     final projectId = _safeProjectId();
     if (projectId != null) {
+      final client = HttpClient();
+      client.connectionTimeout = const Duration(seconds: 8);
+      final rootWatch = Stopwatch()..start();
       try {
-        final client = HttpClient();
-        client.connectionTimeout = const Duration(seconds: 8);
-        final rootWatch = Stopwatch()..start();
         final request = await client
             .getUrl(Uri.parse(
               'https://firestore.googleapis.com/v1/projects/$projectId/databases/default/documents/tenants/${Uri.encodeComponent(tenantId)}',
@@ -137,7 +153,7 @@ class FirebaseConnectivityDiagnostics {
         final response =
             await request.close().timeout(const Duration(seconds: 10));
         final status = response.statusCode;
-        await response.drain<void>();
+        final responseBody = await utf8.decoder.bind(response).join();
         rootWatch.stop();
         unawaited(FirebaseUsageMeter.instance.record(
           scenario: 'تشخيص الاتصال اليدوي',
@@ -147,6 +163,7 @@ class FirebaseConnectivityDiagnostics {
           sdkCalls: 0,
           queryCount: 1,
           documentsRead: status == 200 ? 1 : 0,
+          approximateBytes: utf8.encode(responseBody).length,
           source: 'Server',
           durationMs: rootWatch.elapsedMilliseconds,
           success: status == 200,
@@ -171,9 +188,23 @@ class FirebaseConnectivityDiagnostics {
           ok = false;
           lines.add('4) Firestore: رد غير متوقع (HTTP $status)');
         }
-      } catch (error) {
+      } catch (_) {
         ok = false;
-        lines.add('4) الوصول إلى Firestore: فشل ($error)');
+        rootWatch.stop();
+        unawaited(FirebaseUsageMeter.instance.record(
+          scenario: 'تشخيص الاتصال اليدوي',
+          collectionName: 'tenants',
+          operation: 'Read',
+          reason: 'فشل فحص مستند المؤسسة عبر REST',
+          sdkCalls: 0,
+          queryCount: 1,
+          source: 'Server',
+          durationMs: rootWatch.elapsedMilliseconds,
+          success: false,
+          errorCode: 'rest-error',
+        ));
+        client.close(force: true);
+        lines.add('4) الوصول إلى Firestore: تعذر الاتصال بالخادم');
       }
     }
 
@@ -205,7 +236,7 @@ class FirebaseConnectivityDiagnostics {
               source: snapshot.metadata.isFromCache ? 'Cache' : 'Server',
               durationMs: attemptWatch.elapsedMilliseconds,
               attempts: attempt,
-              retryCount: attempt - 1,
+              retryCount: attempt > 1 ? 1 : 0,
             ));
             lastUnavailable = null;
             break;
@@ -218,7 +249,7 @@ class FirebaseConnectivityDiagnostics {
               queryCount: 1,
               source: 'Server',
               attempts: attempt,
-              retryCount: attempt - 1,
+              retryCount: attempt > 1 ? 1 : 0,
               success: false,
               errorCode: error.code,
             ));

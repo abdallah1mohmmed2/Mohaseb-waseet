@@ -241,7 +241,7 @@ class _FirebaseUsageDiagnosticsPageState
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: Text(
-                      '${event['reason']} · ${event['documents_read']} مقروء · ${event['documents_written']} كتابة · ${event['duration_ms']}ms · ${event['source']}',
+                      '${event['reason']} · ${event['documents_read']} مقروء · ${event['documents_written']} كتابة · ${event['duration_ms']}ms · ${event['source']} · ${event['attempts']} محاولة · ${event['retry_count']} إعادة · ${_bytes((event['approximate_bytes'] as num?)?.toInt() ?? 0)}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),

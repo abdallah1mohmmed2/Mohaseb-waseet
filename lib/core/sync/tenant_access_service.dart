@@ -183,6 +183,17 @@ class TenantAccessService {
         reason: 'فشل إضافة الإشعار',
         source: 'Server',
         durationMs: watch.elapsedMilliseconds,
+        documentsWritten: 1,
+        approximateBytes: FirebaseUsageMeter.estimateJsonBytes({
+          'title': cleanTitle,
+          'body': cleanBody,
+          'recipientUid': recipientUid?.trim().isEmpty == true
+              ? 'all'
+              : (recipientUid?.trim() ?? 'all'),
+          'senderUid': user.uid,
+          'createdAt': '<serverTimestamp>',
+          'readBy': <String>[],
+        }),
         success: false,
         errorCode: error.code,
       ));

@@ -49,10 +49,12 @@ class FirestoreSyncTransport implements SyncTransport {
       final chunk = items.sublist(offset, end);
       final batch = firestore.batch();
       final watch = Stopwatch()..start();
-      var approximateBytes = 0;
-      var logicalDeletes = 0;
+      final itemsByCollection = <String, List<SyncOutboxItem>>{};
+      final bytesByCollection = <String, int>{};
+      final deletesByCollection = <String, int>{};
 
       for (final item in chunk) {
+        (itemsByCollection[item.entityType] ??= <SyncOutboxItem>[]).add(item);
         final payload = Map<String, dynamic>.from(
           (item.toJson()['payload'] as Map?)?.cast<String, dynamic>() ??
               <String, dynamic>{},
@@ -67,12 +69,21 @@ class FirestoreSyncTransport implements SyncTransport {
         };
         if (item.operation == 'delete') {
           payload['deleted'] = true;
-          logicalDeletes++;
+          deletesByCollection.update(
+            item.entityType,
+            (count) => count + 1,
+            ifAbsent: () => 1,
+          );
         }
-        approximateBytes += FirebaseUsageMeter.estimateJsonBytes({
+        final itemBytes = FirebaseUsageMeter.estimateJsonBytes({
           ...payload,
           'serverReceivedAt': '<serverTimestamp>',
         });
+        bytesByCollection.update(
+          item.entityType,
+          (bytes) => bytes + itemBytes,
+          ifAbsent: () => itemBytes,
+        );
         final ref = firestore
             .collection('tenants')
             .doc(tenantId)
@@ -84,52 +95,61 @@ class FirestoreSyncTransport implements SyncTransport {
             SetOptions(merge: true));
       }
 
+      void recordBatchUsage({
+        required String reason,
+        required bool success,
+        required String source,
+        String errorCode = '',
+      }) {
+        var firstCollection = true;
+        for (final entry in itemsByCollection.entries) {
+          final groupItems = entry.value;
+          unawaited(FirebaseUsageMeter.instance.record(
+            scenario: 'المزامنة',
+            collectionName: entry.key,
+            operation: 'Write',
+            reason: reason,
+            sdkCalls: firstCollection ? 1 : 0,
+            documentsWritten: groupItems.length,
+            documentsDeleted: deletesByCollection[entry.key] ?? 0,
+            source: source,
+            durationMs: watch.elapsedMilliseconds,
+            retryCount:
+                groupItems.fold<int>(0, (sum, item) => sum + item.attempts),
+            approximateBytes: bytesByCollection[entry.key] ?? 0,
+            success: success,
+            errorCode: errorCode,
+          ));
+          firstCollection = false;
+        }
+      }
+
       try {
         await batch.commit();
         watch.stop();
-        unawaited(FirebaseUsageMeter.instance.record(
-          scenario: 'المزامنة',
-          collectionName: chunk.map((item) => item.entityType).toSet().join(','),
-          operation: 'Write',
+        recordBatchUsage(
           reason: 'رفع دفعة Outbox إلى Firestore',
-          sdkCalls: 1,
-          documentsWritten: chunk.length,
-          documentsDeleted: logicalDeletes,
+          success: true,
           source: 'Server',
-          durationMs: watch.elapsedMilliseconds,
-          retryCount: chunk.fold<int>(0, (sum, item) => sum + item.attempts),
-          approximateBytes: approximateBytes,
-        ));
+        );
         successfulIds.addAll(chunk.map((item) => item.id));
       } on FirebaseException catch (error) {
         watch.stop();
-        unawaited(FirebaseUsageMeter.instance.record(
-          scenario: 'المزامنة',
-          collectionName: chunk.map((item) => item.entityType).toSet().join(','),
-          operation: 'Write',
+        recordBatchUsage(
           reason: 'فشل رفع دفعة Outbox',
-          sdkCalls: 1,
-          source: 'Server',
-          durationMs: watch.elapsedMilliseconds,
-          retryCount: chunk.fold<int>(0, (sum, item) => sum + item.attempts),
           success: false,
+          source: 'Server',
           errorCode: error.code,
-        ));
+        );
         throw _mapFirebaseError(error, successfulIds: successfulIds);
       } catch (error) {
         watch.stop();
-        unawaited(FirebaseUsageMeter.instance.record(
-          scenario: 'المزامنة',
-          collectionName: chunk.map((item) => item.entityType).toSet().join(','),
-          operation: 'Write',
+        recordBatchUsage(
           reason: 'خطأ غير متوقع أثناء رفع Outbox',
-          sdkCalls: 1,
-          source: 'Unknown',
-          durationMs: watch.elapsedMilliseconds,
-          retryCount: chunk.fold<int>(0, (sum, item) => sum + item.attempts),
           success: false,
+          source: 'Unknown',
           errorCode: 'unknown',
-        ));
+        );
         throw SyncTransportException(
           code: 'UNKNOWN_NETWORK_ERROR',
           message: '$error',

@@ -55,33 +55,51 @@ class AdminProvisioningService {
     required String reason,
     required int documentsWritten,
     required int approximateBytes,
+    Map<String, int>? writesByCollection,
+    Map<String, int>? bytesByCollection,
   }) async {
     final watch = Stopwatch()..start();
+    final groupedWrites =
+        writesByCollection ?? <String, int>{collectionName: documentsWritten};
+    final groupedBytes =
+        bytesByCollection ?? <String, int>{collectionName: approximateBytes};
     try {
       await action();
       watch.stop();
-      unawaited(FirebaseUsageMeter.instance.record(
-        scenario: scenario,
-        collectionName: collectionName,
-        operation: 'Write',
-        reason: reason,
-        documentsWritten: documentsWritten,
-        approximateBytes: approximateBytes,
-        source: 'Server',
-        durationMs: watch.elapsedMilliseconds,
-      ));
+      var firstCollection = true;
+      for (final entry in groupedWrites.entries) {
+        unawaited(FirebaseUsageMeter.instance.record(
+          scenario: scenario,
+          collectionName: entry.key,
+          operation: 'Write',
+          reason: reason,
+          sdkCalls: firstCollection ? 1 : 0,
+          documentsWritten: entry.value,
+          approximateBytes: groupedBytes[entry.key] ?? 0,
+          source: 'Server',
+          durationMs: watch.elapsedMilliseconds,
+        ));
+        firstCollection = false;
+      }
     } catch (error) {
       watch.stop();
-      unawaited(FirebaseUsageMeter.instance.record(
-        scenario: scenario,
-        collectionName: collectionName,
-        operation: 'Write',
-        reason: 'فشل $reason',
-        source: 'Server',
-        durationMs: watch.elapsedMilliseconds,
-        success: false,
-        errorCode: error is FirebaseException ? error.code : 'unknown',
-      ));
+      var firstCollection = true;
+      for (final entry in groupedWrites.entries) {
+        unawaited(FirebaseUsageMeter.instance.record(
+          scenario: scenario,
+          collectionName: entry.key,
+          operation: 'Write',
+          reason: 'فشل $reason',
+          sdkCalls: firstCollection ? 1 : 0,
+          source: 'Server',
+          durationMs: watch.elapsedMilliseconds,
+          documentsWritten: entry.value,
+          approximateBytes: groupedBytes[entry.key] ?? 0,
+          success: false,
+          errorCode: error is FirebaseException ? error.code : 'unknown',
+        ));
+        firstCollection = false;
+      }
       rethrow;
     }
   }
@@ -192,6 +210,11 @@ class AdminProvisioningService {
       documentsWritten: 2,
       approximateBytes: FirebaseUsageMeter.estimateJsonBytes(
           [userPayload, memberPayload]),
+      writesByCollection: const {'users': 1, 'members': 1},
+      bytesByCollection: {
+        'users': FirebaseUsageMeter.estimateJsonBytes(userPayload),
+        'members': FirebaseUsageMeter.estimateJsonBytes(memberPayload),
+      },
     );
   }
 }
