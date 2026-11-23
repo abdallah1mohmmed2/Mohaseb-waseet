@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'firestore_instance.dart';
+import 'firebase_usage_meter.dart';
 
 class FirestorePullResult {
   const FirestorePullResult({required this.documents, required this.hasData});
@@ -53,7 +55,42 @@ class FirestoreSyncPull {
     var hasData = false;
 
     for (final entry in _collections.entries) {
-      final snapshot = await root.collection(entry.key).get(const GetOptions(source: Source.server));
+      final watch = Stopwatch()..start();
+      late QuerySnapshot<Map<String, dynamic>> snapshot;
+      try {
+        snapshot = await root
+            .collection(entry.key)
+            .get(const GetOptions(source: Source.server));
+        watch.stop();
+        unawaited(FirebaseUsageMeter.instance.record(
+          scenario: 'بدء الجلسة',
+          collectionName: entry.key,
+          operation: 'Query',
+          reason: 'سحب كامل لبيانات المؤسسة',
+          sdkCalls: 1,
+          queryCount: 1,
+          documentsRead: snapshot.docs.length,
+          approximateBytes: FirebaseUsageMeter.estimateJsonBytes(
+              snapshot.docs.map((doc) => doc.data()).toList()),
+          source: snapshot.metadata.isFromCache ? 'Cache' : 'Server',
+          durationMs: watch.elapsedMilliseconds,
+        ));
+      } on FirebaseException catch (error) {
+        watch.stop();
+        unawaited(FirebaseUsageMeter.instance.record(
+          scenario: 'بدء الجلسة',
+          collectionName: entry.key,
+          operation: 'Query',
+          reason: 'فشل سحب المجموعة',
+          sdkCalls: 1,
+          queryCount: 1,
+          source: 'Server',
+          durationMs: watch.elapsedMilliseconds,
+          success: false,
+          errorCode: error.code,
+        ));
+        rethrow;
+      }
       final rows = <Map<String, dynamic>>[];
       for (final doc in snapshot.docs) {
         // Deletion tombstones still prove that the remote tenant is not a
@@ -72,8 +109,42 @@ class FirestoreSyncPull {
 
     // إعدادات المؤسسة تُخزن كمستند مستقل لكل مفتاح في settings.
     // لا ننزل app_control هنا لأنه يُقرأ ويُتحقق منه في مسار الدخول المحمي.
-    final settingsSnapshot =
-        await root.collection('settings').get(const GetOptions(source: Source.server));
+    final settingsWatch = Stopwatch()..start();
+    late QuerySnapshot<Map<String, dynamic>> settingsSnapshot;
+    try {
+      settingsSnapshot = await root
+          .collection('settings')
+          .get(const GetOptions(source: Source.server));
+      settingsWatch.stop();
+      unawaited(FirebaseUsageMeter.instance.record(
+        scenario: 'بدء الجلسة',
+        collectionName: 'settings',
+        operation: 'Query',
+        reason: 'سحب إعدادات المؤسسة',
+        sdkCalls: 1,
+        queryCount: 1,
+        documentsRead: settingsSnapshot.docs.length,
+        approximateBytes: FirebaseUsageMeter.estimateJsonBytes(
+            settingsSnapshot.docs.map((doc) => doc.data()).toList()),
+        source: settingsSnapshot.metadata.isFromCache ? 'Cache' : 'Server',
+        durationMs: settingsWatch.elapsedMilliseconds,
+      ));
+    } on FirebaseException catch (error) {
+      settingsWatch.stop();
+      unawaited(FirebaseUsageMeter.instance.record(
+        scenario: 'بدء الجلسة',
+        collectionName: 'settings',
+        operation: 'Query',
+        reason: 'فشل سحب الإعدادات',
+        sdkCalls: 1,
+        queryCount: 1,
+        source: 'Server',
+        durationMs: settingsWatch.elapsedMilliseconds,
+        success: false,
+        errorCode: error.code,
+      ));
+      rethrow;
+    }
     for (final document in settingsSnapshot.docs) {
       hasData = true;
       if (document.id == 'app_control') continue;

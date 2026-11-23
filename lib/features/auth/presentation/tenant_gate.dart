@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +12,7 @@ import '../../../core/sync/firestore_instance.dart';
 import '../../../core/sync/sync_runtime.dart';
 import '../../../core/sync/tenant_access_service.dart';
 import '../../../core/sync/tenant_context.dart';
+import '../../../core/sync/firebase_usage_meter.dart';
 import '../../dashboard/presentation/dashboard_page.dart';
 
 class TenantGate extends StatefulWidget {
@@ -78,13 +80,40 @@ class _TenantGateState extends State<TenantGate> {
       await user.getIdToken(true);
       final firestore = appFirestore();
       await firestore.enableNetwork();
-      final snapshot = await firestore
-          .collection('tenants')
-          .doc(tenantId)
-          .collection('members')
-          .doc(user.uid)
-          .get(const GetOptions(source: Source.server));
-      return snapshot.exists && snapshot.data()?['active'] == true;
+      final watch = Stopwatch()..start();
+      try {
+        final snapshot = await firestore
+            .collection('tenants')
+            .doc(tenantId)
+            .collection('members')
+            .doc(user.uid)
+            .get(const GetOptions(source: Source.server));
+        watch.stop();
+        unawaited(FirebaseUsageMeter.instance.record(
+          scenario: 'تسجيل الدخول',
+          collectionName: 'members',
+          operation: 'Read',
+          reason: 'التحقق من عضوية المؤسسة',
+          documentsRead: snapshot.exists ? 1 : 0,
+          approximateBytes: FirebaseUsageMeter.estimateJsonBytes(snapshot.data()),
+          source: snapshot.metadata.isFromCache ? 'Cache' : 'Server',
+          durationMs: watch.elapsedMilliseconds,
+        ));
+        return snapshot.exists && snapshot.data()?['active'] == true;
+      } on FirebaseException catch (error) {
+        watch.stop();
+        unawaited(FirebaseUsageMeter.instance.record(
+          scenario: 'تسجيل الدخول',
+          collectionName: 'members',
+          operation: 'Read',
+          reason: 'فشل قراءة العضوية عبر SDK',
+          source: 'Server',
+          durationMs: watch.elapsedMilliseconds,
+          success: false,
+          errorCode: error.code,
+        ));
+        rethrow;
+      }
     } on FirebaseException catch (error) {
       if (error.code != 'unavailable' && error.code != 'deadline-exceeded') {
         rethrow;
@@ -102,9 +131,25 @@ class _TenantGateState extends State<TenantGate> {
         final request =
             await client.getUrl(uri).timeout(const Duration(seconds: 10));
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+        final restWatch = Stopwatch()..start();
         final response =
             await request.close().timeout(const Duration(seconds: 10));
         final body = await utf8.decoder.bind(response).join();
+        restWatch.stop();
+        unawaited(FirebaseUsageMeter.instance.record(
+          scenario: 'تسجيل الدخول',
+          collectionName: 'members',
+          operation: 'Read',
+          reason: 'قراءة احتياطية عبر REST بعد تعذر SDK',
+          sdkCalls: 0,
+          queryCount: 1,
+          documentsRead: response.statusCode == 200 ? 1 : 0,
+          approximateBytes: utf8.encode(body).length,
+          source: 'Server',
+          durationMs: restWatch.elapsedMilliseconds,
+          success: response.statusCode == 200,
+          errorCode: response.statusCode == 200 ? '' : 'http-${response.statusCode}',
+        ));
         if (response.statusCode == 404) return false;
         if (response.statusCode == 403) {
           throw StateError('رفضت قواعد Firestore قراءة العضوية (HTTP 403)');
@@ -124,12 +169,40 @@ class _TenantGateState extends State<TenantGate> {
   }
 
   Future<void> _checkRemoteAccess(String tenantId) async {
-    final snapshot = await appFirestore()
-        .collection('tenants')
-        .doc(tenantId)
-        .collection('settings')
-        .doc('app_control')
-        .get(const GetOptions(source: Source.server));
+    final watch = Stopwatch()..start();
+    late DocumentSnapshot<Map<String, dynamic>> snapshot;
+    try {
+      snapshot = await appFirestore()
+          .collection('tenants')
+          .doc(tenantId)
+          .collection('settings')
+          .doc('app_control')
+          .get(const GetOptions(source: Source.server));
+      watch.stop();
+      unawaited(FirebaseUsageMeter.instance.record(
+        scenario: 'تسجيل الدخول',
+        collectionName: 'settings',
+        operation: 'Read',
+        reason: 'فحص app_control قبل فتح المؤسسة',
+        documentsRead: snapshot.exists ? 1 : 0,
+        approximateBytes: FirebaseUsageMeter.estimateJsonBytes(snapshot.data()),
+        source: snapshot.metadata.isFromCache ? 'Cache' : 'Server',
+        durationMs: watch.elapsedMilliseconds,
+      ));
+    } on FirebaseException catch (error) {
+      watch.stop();
+      unawaited(FirebaseUsageMeter.instance.record(
+        scenario: 'تسجيل الدخول',
+        collectionName: 'settings',
+        operation: 'Read',
+        reason: 'فشل فحص app_control',
+        source: 'Server',
+        durationMs: watch.elapsedMilliseconds,
+        success: false,
+        errorCode: error.code,
+      ));
+      rethrow;
+    }
     if (!snapshot.exists) return;
     final data = snapshot.data() ?? <String, dynamic>{};
     if (data['enabled'] == false) {
