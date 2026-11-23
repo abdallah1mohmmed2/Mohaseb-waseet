@@ -107,3 +107,9 @@
 ## ملحق مخاطر Outbox وسلامة البيانات
 
 أكدت مراجعة `SyncOutboxRepository.enqueue` و`SyncEngine.runOnce` و`markSynced` وجود احتمال سباق قد يوسم حمولة أحدث بأنها synced بعد رفع حمولة أقدم، كما أن كل دورة تعالج 100 عنصر فقط. لم يتم التعديل قبل baseline. وثيقة `docs/FIREBASE_USAGE_AUDIT_AND_OPTIMIZATION_2026-11-23.md` توثق التسلسل والخطر والاختبارات المطلوبة.
+
+
+
+## ملحق تصحيح Pull ومسار إعادة الرفع
+
+تم تصحيح عدد استعلامات Pull في الوثيقة إلى 20 إجمالاً (19 مجموعة + settings). كما أثبت تتبع `notifyCommit → queueLocalSnapshot → enqueueFullSyncSnapshot → pending → runOnce → batch.set` وجود مسار لإعادة كتابة عناصر غير متغيرة ضمن الدفعات. لا يزال قياس عدد الكتابات في التشغيل الفعلي متبقياً؛ ولم يجر تعديل مسار المزامنة قبل baseline.
