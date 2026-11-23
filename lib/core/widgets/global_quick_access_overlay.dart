@@ -88,8 +88,10 @@ class _GlobalQuickAccessOverlayState extends State<GlobalQuickAccessOverlay> {
                         onTap: () {
                           final page = _pageFor(action);
                           if (page == null) return;
-                          Navigator.of(sheetContext).pop();
-                          Navigator.of(context, rootNavigator: true).push<void>(
+                          final navigator =
+                              Navigator.of(sheetContext, rootNavigator: true);
+                          navigator.pop();
+                          navigator.push<void>(
                             FuturePageRoute<void>(page: page),
                           );
                         },
