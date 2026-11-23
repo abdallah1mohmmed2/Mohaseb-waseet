@@ -76,6 +76,7 @@ class _MarketAccountingAppState extends State<MarketAccountingApp> {
     final lightTheme = AppTheme.lightWith(seed);
     final darkTheme = AppTheme.darkWith(seed);
     return MaterialApp(
+      navigatorKey: GlobalQuickAccessOverlay.navigatorKey,
       title: 'Market Accounting',
       debugShowCheckedModeBanner: false,
       theme: lightTheme,
