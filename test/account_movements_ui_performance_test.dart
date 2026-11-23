@@ -15,7 +15,7 @@ void main() {
     'يفتح دفتر الحسابات تدريجيًا مع 10000 قيد دون تجميد الإطار الأول',
     (tester) async {
       final backup = jsonDecode(File(
-              '/home/ubuntu/market_accounting/test/fixtures/ledger_entries_10000.json')
+              'test/fixtures/ledger_entries_10000.json')
           .readAsStringSync()) as List;
       final rawEntries = backup;
       final rssBeforeParseKb = _currentRssKb();
@@ -84,9 +84,7 @@ void main() {
       print(report);
     },
     timeout: const Timeout(Duration(minutes: 5)),
-    skip: !File('/home/ubuntu/market_accounting/test/fixtures/ledger_entries_10000.json').existsSync()
-        ? 'يتطلب ملف بيانات أداء محلياً غير مرفق بالمستودع.'
-        : false,
+    skip: !File('test/fixtures/ledger_entries_10000.json').existsSync(),
   );
 }
 
