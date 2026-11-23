@@ -10,6 +10,7 @@ on:
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - 'android/**'
+      - 'firestore.rules'
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -66,16 +67,10 @@ jobs:
         continue-on-error: true
         run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
 
-      - name: Run core accounting and formatting tests
+      - name: Run complete Flutter test suite
         id: tests
         continue-on-error: true
-        run: |
-          flutter test --no-pub --reporter expanded \
-            test/domain/calculation_engine_test.dart \
-            test/accounting_scenario_test.dart \
-            test/number_formatters_test.dart \
-            test/customer_messaging_service_test.dart \
-            test/data_integrity_bootstrap_test.dart
+        run: flutter test --no-pub --reporter expanded
 
       - name: Select preinstalled Android NDK
         shell: bash
@@ -115,7 +110,7 @@ jobs:
           {
             echo "## Flutter audit results"
             echo "- Dart analysis: $ANALYZE"
-            echo "- Core tests: $TESTS"
+            echo "- Full Flutter test suite: $TESTS"
             echo "- Android debug APK build: $BUILD"
             echo "- Flutter: 3.50.0"
           } >> "$GITHUB_STEP_SUMMARY"
