@@ -399,7 +399,7 @@ class SqliteStore {
       }
     }
     var completedLists = 0;
-    const totalLists = 22;
+    const totalLists = 21;
     Future<void> insertList(
         String key, Future<void> Function(Map<String, dynamic>) insert) async {
       final rows = _list(docs[key], key);
@@ -529,18 +529,6 @@ class SqliteStore {
               'delivered_to_seller': _number(r['deliveredToSeller']),
               'returned_quantity': _number(r['returnedQuantity']),
               'voided': _bool(r['voided']) == 1 && r['voided'] == true ? 1 : 0,
-              'created_at': _text(r, 'createdAt')
-            },
-            conflictAlgorithm: ConflictAlgorithm.ignore));
-    await insertList(
-        'inventory',
-        (r) async => db.insert(
-            'inventory',
-            {
-              'id': _text(r, 'id'),
-              'seller_id': _text(r, 'sellerId'),
-              'quantity': _number(r['quantity']),
-              'note': _text(r, 'note'),
               'created_at': _text(r, 'createdAt')
             },
             conflictAlgorithm: ConflictAlgorithm.ignore));
@@ -897,7 +885,7 @@ class SqliteStore {
               'id': r['id'],
               'fiscalYear': r['fiscal_year'],
               'driveFileId': r['drive_file_id'],
-              'localPath': r['local_path'],
+              'localPath': '',
               'sha256': r['sha256'],
               'recordCount': r['record_count'],
               'createdAt': r['created_at'],
