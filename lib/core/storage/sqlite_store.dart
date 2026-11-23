@@ -18,7 +18,7 @@ class SqliteStore {
   SqliteStore._();
   static final SqliteStore instance = SqliteStore._();
 
-  static const relationalVersion = 8;
+  static const relationalVersion = 9;
   Database? _db;
 
   Future<void> runTransaction(
@@ -53,6 +53,7 @@ class SqliteStore {
         await _createSyncSchema(db);
         await _createTenantSchema(db);
         await _createFiscalSchema(db);
+        await _createFirebaseUsageSchema(db);
         await _setSchemaVersion(db, relationalVersion);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
@@ -86,6 +87,9 @@ class SqliteStore {
           }
           if (oldVersion < 8) {
             await _createFiscalSchema(tx);
+          }
+          if (oldVersion < 9) {
+            await _createFirebaseUsageSchema(tx);
           }
           await _setSchemaVersion(tx, newVersion);
         });
@@ -250,6 +254,49 @@ class SqliteStore {
     )''');
     await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_opening_balances_year ON opening_balances(fiscal_year)');
+  }
+
+  Future<void> _createFirebaseUsageSchema(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS firebase_usage_sessions(
+      id TEXT PRIMARY KEY,
+      started_at TEXT NOT NULL,
+      last_event_at TEXT NOT NULL
+    )''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS firebase_usage_events(
+      id TEXT PRIMARY KEY,
+      occurred_at TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      scenario TEXT NOT NULL,
+      collection_name TEXT NOT NULL,
+      operation TEXT NOT NULL,
+      sdk_calls INTEGER NOT NULL DEFAULT 0,
+      query_count INTEGER NOT NULL DEFAULT 0,
+      documents_read INTEGER NOT NULL DEFAULT 0,
+      documents_written INTEGER NOT NULL DEFAULT 0,
+      documents_deleted INTEGER NOT NULL DEFAULT 0,
+      source TEXT NOT NULL DEFAULT 'Unknown',
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 1,
+      retry_count INTEGER NOT NULL DEFAULT 0,
+      approximate_bytes INTEGER NOT NULL DEFAULT 0,
+      success INTEGER NOT NULL DEFAULT 1,
+      reason TEXT NOT NULL DEFAULT '',
+      error_code TEXT NOT NULL DEFAULT '',
+      FOREIGN KEY(session_id) REFERENCES firebase_usage_sessions(id)
+        ON DELETE CASCADE
+    )''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS firebase_usage_meta(
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )''');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_firebase_usage_events_time ON firebase_usage_events(occurred_at DESC)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_firebase_usage_events_session ON firebase_usage_events(session_id, occurred_at DESC)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_firebase_usage_events_collection ON firebase_usage_events(collection_name, occurred_at DESC)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_firebase_usage_events_scenario ON firebase_usage_events(scenario, occurred_at DESC)');
   }
 
   Future<void> _createRelationalSchema(DatabaseExecutor db) async {

@@ -32,6 +32,7 @@ import '../../../core/sync/tenant_access_service.dart';
 import 'report_period_filter.dart';
 import '../../../core/utils/number_formatters.dart';
 import 'admin_management_page.dart';
+import 'firebase_usage_diagnostics_page.dart';
 
 String money(double value) =>
     '${formatWholeDown(value)} ${AppStore.instance.currency}';
@@ -1501,6 +1502,24 @@ class _GlobalAdminManagementLink extends StatelessWidget {
       );
 }
 
+class _GlobalFirebaseUsageDiagnosticsLink extends StatelessWidget {
+  const _GlobalFirebaseUsageDiagnosticsLink();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+        future: TenantAccessService().isSuperAdmin(),
+        builder: (context, snapshot) {
+          if (snapshot.data != true) return const SizedBox.shrink();
+          return _SettingsLink(
+            icon: Icons.query_stats_outlined,
+            title: 'تشخيص استهلاك Firebase',
+            subtitle: 'قياسات محلية للقراءات والكتابات والمزامنة على هذا الجهاز',
+            page: const FirebaseUsageDiagnosticsPage(),
+          );
+        },
+      );
+}
+
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
   @override
@@ -1567,6 +1586,7 @@ class SettingsPage extends StatelessWidget {
               child: Text('الحماية والوصول',
                   style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16))),
           const _GlobalAdminManagementLink(),
+          const _GlobalFirebaseUsageDiagnosticsLink(),
           _SettingsActionCard(
               icon: Icons.security_outlined,
               title: 'حماية التطبيق',
