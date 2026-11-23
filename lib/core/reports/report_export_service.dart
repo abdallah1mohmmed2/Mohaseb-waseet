@@ -914,7 +914,183 @@ class ReportExportService {
       4: formatWholeDown(
           cashRows.fold(0.0, (sum, row) => sum + double.parse(row[4])))
     });
+    // التقارير التفصيلية والحسابية جزء من عقد التصدير العام، وتُبنى من
+    // بيانات العرض المفلترة دون إنشاء قيود أو تعديل أي سجل محاسبي.
+    final detailedSales = [...filteredSales]
+      ..sort((a, b) {
+        final byDate = b.createdAt.compareTo(a.createdAt);
+        return byDate != 0 ? byDate : a.id.compareTo(b.id);
+      });
+    final detailedSalesRows = detailedSales
+        .map((sale) => [
+              sale.id,
+              _date.format(sale.createdAt),
+              parties[sale.sellerId] ?? sale.sellerId,
+              parties[sale.customerId] ?? sale.customerId,
+              sale.productType,
+              displayProductSubtype(sale.productSubtype),
+              formatWholeDown(sale.quantity),
+              formatWholeDown(sale.unitPrice),
+              formatWholeDown(sale.gross),
+              formatWholeDown(sale.fees),
+              formatWholeDown(sale.customerFee),
+              formatWholeDown(sale.taxes),
+              formatWholeDown(sale.net),
+              formatWholeDown(sale.buyerTotal),
+              formatWholeDown(sale.paid),
+              formatWholeDown(sale.remaining),
+            ])
+        .toList();
+    double salesColumnTotal(double Function(SaleRecord) value) =>
+        detailedSales.fold<double>(0, (sum, sale) => sum + value(sale));
+    final detailedSalesTotal = totalRow(16, {
+      0: 'الإجمالي الكلي',
+      6: formatWholeDown(salesColumnTotal((sale) => sale.quantity)),
+      8: formatWholeDown(salesColumnTotal((sale) => sale.gross)),
+      9: formatWholeDown(salesColumnTotal((sale) => sale.fees)),
+      10: formatWholeDown(salesColumnTotal((sale) => sale.customerFee)),
+      11: formatWholeDown(salesColumnTotal((sale) => sale.taxes)),
+      12: formatWholeDown(salesColumnTotal((sale) => sale.net)),
+      13: formatWholeDown(salesColumnTotal((sale) => sale.buyerTotal)),
+      14: formatWholeDown(salesColumnTotal((sale) => sale.paid)),
+      15: formatWholeDown(salesColumnTotal((sale) => sale.remaining)),
+    });
+
+    // عند وجود قيود أستاذ للطرف نعتمدها، بما فيها الأرصدة الافتتاحية.
+    // إذا لم توجد قيود، نستخدم السجلات التشغيلية القديمة بنفس اتجاهات
+    // PartyAccountSummary المعتمدة في حسابات التطبيق.
+    final reportLedgerEntries = ledgerEntries ?? LedgerStore.instance.entries;
+    PartyAccountSummary reportPartySummary(Party party) {
+      final accountIds = <String>{
+        party.id,
+        if (party.linkedAccountId.isNotEmpty) party.linkedAccountId,
+      };
+      for (final alias in LedgerStore.instance.accountAliases.entries) {
+        if (alias.value == party.id) accountIds.add(alias.key);
+        if (alias.key == party.id) accountIds.add(alias.value);
+      }
+      final partyEntries = reportLedgerEntries
+          .where((entry) =>
+              accountIds.contains(entry.accountId) &&
+              filter.includes(entry.createdAt))
+          .toList();
+      if (partyEntries.isNotEmpty) {
+        return PartyAccountSummary(
+          owedToParty: partyEntries.fold<double>(
+              0, (sum, entry) => sum + entry.credit),
+          owedByParty: partyEntries.fold<double>(
+              0, (sum, entry) => sum + entry.debit),
+        );
+      }
+
+      if (party.isSeller) {
+        final sold = filteredSales
+            .where((sale) => sale.sellerId == party.id)
+            .fold<double>(0, (sum, sale) => sum + sale.net);
+        final settled = filteredSettlements
+            .where((settlement) => settlement.sellerId == party.id)
+            .fold<double>(0, (sum, settlement) => sum + settlement.amount);
+        return PartyAccountSummary(
+            owedToParty: sold, owedByParty: settled);
+      }
+
+      final partySales = filteredSales
+          .where((sale) => sale.customerId == party.id)
+          .toList();
+      final saleIds = partySales.map((sale) => sale.id).toSet();
+      final paidByPayments = store.payments
+          .where((payment) =>
+              saleIds.contains(payment.saleId) &&
+              filter.includes(payment.createdAt))
+          .fold<double>(0, (sum, payment) => sum + payment.amount);
+      final paidByCash = store.cashMovements
+          .where((movement) =>
+              movement.partyId == party.id &&
+              movement.type == 'قبض' &&
+              filter.includes(movement.createdAt))
+          .fold<double>(0, (sum, movement) => sum + movement.amount);
+      return PartyAccountSummary(
+        owedToParty: paidByPayments + paidByCash,
+        owedByParty:
+            partySales.fold<double>(0, (sum, sale) => sum + sale.buyerTotal),
+      );
+    }
+
+    ReportTable partyBalancesReport({required bool seller}) {
+      final roleParties = store.parties.where((party) {
+        final matchesRole = seller ? party.isSeller : party.isCustomer;
+        return matchesRole &&
+            (filter.partyId == null || filter.partyId == party.id) &&
+            filter.textMatches([party.id, party.name]);
+      }).toList()
+        ..sort((a, b) => a.name.compareTo(b.name));
+      var owedToTotal = 0.0;
+      var owedByTotal = 0.0;
+      final rows = <List<String>>[];
+      for (final party in roleParties) {
+        final summary = reportPartySummary(party);
+        owedToTotal += summary.owedToParty;
+        owedByTotal += summary.owedByParty;
+        final balance = seller
+            ? summary.owedToParty - summary.owedByParty
+            : summary.owedByParty - summary.owedToParty;
+        rows.add([
+          party.name,
+          formatWholeDown(seller ? summary.owedToParty : summary.owedByParty),
+          formatWholeDown(seller ? summary.owedByParty : summary.owedToParty),
+          formatBalanceWithDirection(balance),
+        ]);
+      }
+      final balance = seller
+          ? owedToTotal - owedByTotal
+          : owedByTotal - owedToTotal;
+      return ReportTable(
+        title: seller
+            ? 'تقرير حسابات الرعويين'
+            : 'تقرير حسابات العملاء',
+        headers: [
+          seller ? 'الرعوي' : 'العميل',
+          seller ? 'له' : 'عليه',
+          seller ? 'عليه' : 'له',
+          'الرصيد',
+        ],
+        rows: rows,
+        totals: [
+          [
+            'الإجمالي الكلي',
+            formatWholeDown(seller ? owedToTotal : owedByTotal),
+            formatWholeDown(seller ? owedByTotal : owedToTotal),
+            formatBalanceWithDirection(balance),
+          ],
+        ],
+      );
+    }
+
     final reports = [
+      ReportTable(
+          title: 'تقرير المبيعات التفصيلي',
+          headers: const [
+            'المرجع',
+            'التاريخ',
+            'الرعوي',
+            'العميل',
+            'النوع',
+            'التقسيم',
+            'الكمية',
+            'سعر الوحدة',
+            'إجمالي البيع',
+            'عمولة الرعوي',
+            'عمولة العميل',
+            'الضريبة',
+            'صافي الرعوي',
+            'إجمالي العميل',
+            'المدفوع',
+            'المتبقي',
+          ],
+          rows: detailedSalesRows,
+          totals: [detailedSalesTotal]),
+      partyBalancesReport(seller: true),
+      partyBalancesReport(seller: false),
       ReportTable(
           title: 'تقرير المسلّمات',
           totals: [settlementsTotal],
