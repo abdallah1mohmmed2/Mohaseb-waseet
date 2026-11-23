@@ -51,10 +51,11 @@ List<DashboardQuickAction> buildDashboardQuickActions() => [
     ];
 
 /// توحيد طريقة فتح الوجهة بين الاختصارات الأصلية والعائمة.
-Future<void> openDashboardQuickAction(
+void openDashboardQuickAction(
   BuildContext context,
   DashboardQuickAction action,
-) =>
-    Navigator.of(context).push(
-      FuturePageRoute(page: action.page),
-    );
+) {
+  Navigator.of(context).push<void>(
+    FuturePageRoute<void>(page: action.page),
+  );
+}
