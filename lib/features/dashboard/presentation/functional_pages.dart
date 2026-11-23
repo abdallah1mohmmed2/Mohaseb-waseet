@@ -1357,6 +1357,17 @@ class _ReportsPageState extends State<ReportsPage> {
               Card(
                   child: ListTile(
                       leading: const CircleAvatar(
+                          child: Icon(Icons.account_balance_wallet_outlined)),
+                      title: const Text('تقرير المديونيات لجميع الأطراف'),
+                      subtitle: const Text(
+                          'الأرصدة القائمة للعملاء والموردين والحسابات العامة حتى نهاية الشهر المختار'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const PartyDebtsReportPage())))),
+              const SizedBox(height: 8),
+              Card(
+                  child: ListTile(
+                      leading: const CircleAvatar(
                           child: Icon(Icons.account_tree_outlined)),
                       title: const Text('دفتر الأستاذ'),
                       subtitle: const Text(
@@ -8089,4 +8100,284 @@ class _EntryResponsiveRow extends StatelessWidget {
       },
     );
   }
+}
+
+
+/// تقرير تاريخي موحد لأرصدة جميع الأطراف، يعتمد دفتر الأستاذ فقط حتى
+/// نهاية الشهر المختار؛ ولا يعيد جمع المبيعات أو الدفعات منعاً لازدواج القيود.
+class PartyDebtsReportPage extends StatefulWidget {
+  const PartyDebtsReportPage({super.key});
+
+  @override
+  State<PartyDebtsReportPage> createState() => _PartyDebtsReportPageState();
+}
+
+class _PartyDebtsReportPageState extends State<PartyDebtsReportPage> {
+  late DateTime _month;
+  String _query = '';
+  String _balanceFilter = 'الكل';
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _month = DateTime(now.year, now.month);
+    LedgerStore.instance.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    LedgerStore.instance.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  DateTime get _periodEnd => DateTime(_month.year, _month.month + 1);
+
+  String get _monthLabel =>
+      '${_month.year}-${_month.month.toString().padLeft(2, '0')}';
+
+  List<_PartyDebtRow> _rows(AppStore store) {
+    final rows = <_PartyDebtRow>[];
+    for (final party in store.parties) {
+      final entries = LedgerStore.instance.entriesFor(party.id)
+          .where((entry) => entry.createdAt.isBefore(_periodEnd));
+      var debit = 0.0;
+      var credit = 0.0;
+      for (final entry in entries) {
+        debit += entry.debit;
+        credit += entry.credit;
+      }
+      final net = debit - credit;
+      final row = _PartyDebtRow(
+        party: party,
+        owedByParty: net > 0 ? net : 0,
+        owedToParty: net < 0 ? -net : 0,
+      );
+      if (_query.trim().isNotEmpty &&
+          !party.name.toLowerCase().contains(_query.trim().toLowerCase()) &&
+          !party.phone.toLowerCase().contains(_query.trim().toLowerCase())) {
+        continue;
+      }
+      if (_balanceFilter == 'عليه' && row.owedByParty <= 0) continue;
+      if (_balanceFilter == 'له' && row.owedToParty <= 0) continue;
+      if (_balanceFilter == 'متوازن' && net.abs() > 0.005) continue;
+      rows.add(row);
+    }
+    rows.sort((a, b) => b.netBalance.abs().compareTo(a.netBalance.abs()));
+    return rows;
+  }
+
+  Future<void> _changeMonth(int delta) async {
+    setState(() => _month = DateTime(_month.year, _month.month + delta));
+  }
+
+  Future<void> _pickMonth() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _month,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: 'اختر تاريخاً من الشهر المطلوب',
+    );
+    if (picked != null) {
+      setState(() => _month = DateTime(picked.year, picked.month));
+    }
+  }
+
+  ReportTable _toReport(List<_PartyDebtRow> rows) {
+    final data = rows.map((row) => [
+      row.party.name,
+      partyRoleLabel(row.party),
+      formatWholeDown(row.owedToParty),
+      formatWholeDown(row.owedByParty),
+      row.netBalance.abs() < 0.005
+          ? 'متوازن'
+          : row.netBalance > 0
+              ? 'عليه ${formatWholeDown(row.netBalance)}'
+              : 'له ${formatWholeDown(-row.netBalance)}',
+    ]).toList();
+    final totalTo = rows.fold<double>(0, (sum, row) => sum + row.owedToParty);
+    final totalBy = rows.fold<double>(0, (sum, row) => sum + row.owedByParty);
+    return ReportTable(
+      title: 'تقرير المديونيات لجميع الأطراف - حتى $_monthLabel',
+      headers: const ['الطرف', 'نوع الطرف', 'له', 'عليه', 'الرصيد'],
+      rows: data,
+      totals: [[
+        'الإجمالي',
+        '',
+        formatWholeDown(totalTo),
+        formatWholeDown(totalBy),
+        'الصافي ${formatWholeDown(totalBy - totalTo)}',
+      ]],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = AppStoreScope.of(context);
+    final rows = _rows(store);
+    final totalTo = rows.fold<double>(0, (sum, row) => sum + row.owedToParty);
+    final totalBy = rows.fold<double>(0, (sum, row) => sum + row.owedByParty);
+    final countOwedBy = rows.where((row) => row.owedByParty > 0).length;
+    final countOwedTo = rows.where((row) => row.owedToParty > 0).length;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('تقرير المديونيات'),
+        actions: [
+          IconButton(
+            tooltip: 'مشاركة PDF',
+            onPressed: () => ReportExportService.shareSinglePdf(_toReport(rows)),
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+          ),
+          IconButton(
+            tooltip: 'تصدير Excel',
+            onPressed: () => ReportExportService.shareSingleExcel(_toReport(rows)),
+            icon: const Icon(Icons.table_view_outlined),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: () => _changeMonth(-1),
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                  Expanded(
+                    child: TextButton.icon(
+                      onPressed: _pickMonth,
+                      icon: const Icon(Icons.calendar_month),
+                      label: Text(_monthLabel,
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => _changeMonth(1),
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          TextField(
+            onChanged: (value) => setState(() => _query = value),
+            decoration: const InputDecoration(
+              labelText: 'ابحث باسم الطرف أو رقم الهاتف',
+              prefixIcon: Icon(Icons.search),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'الكل', label: Text('الكل')),
+              ButtonSegment(value: 'عليه', label: Text('عليه')),
+              ButtonSegment(value: 'له', label: Text('له')),
+              ButtonSegment(value: 'متوازن', label: Text('متوازن')),
+            ],
+            selected: {_balanceFilter},
+            onSelectionChanged: (value) =>
+                setState(() => _balanceFilter = value.first),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _DebtMetric(label: 'إجمالي لنا', value: money(totalBy),
+                  count: countOwedBy),
+              _DebtMetric(label: 'إجمالي علينا', value: money(totalTo),
+                  count: countOwedTo),
+              _DebtMetric(label: 'الصافي', value: money(totalBy - totalTo)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text('الأطراف: ${rows.length}',
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+          if (rows.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: Text('لا توجد حسابات مطابقة للفلاتر')),
+              ),
+            ),
+          ...rows.map((row) => Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                child: Icon(row.netBalance > 0
+                    ? Icons.arrow_downward
+                    : row.netBalance < 0
+                        ? Icons.arrow_upward
+                        : Icons.balance),
+              ),
+              title: Text(row.party.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(
+                '${partyRoleLabel(row.party)} · '
+                '${row.owedByParty > 0 ? 'عليه لنا: ${money(row.owedByParty)}' : row.owedToParty > 0 ? 'له علينا: ${money(row.owedToParty)}' : 'متوازن'}',
+              ),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => CurrentAccountPartyPage(
+                  accountId: row.party.id,
+                  name: 'كشف حساب ${row.party.name}',
+                ),
+              )),
+            ),
+          )),
+          const SizedBox(height: 8),
+          Text(
+            'الرصيد تراكمي حتى نهاية الشهر المحدد، ويشمل الأرصدة الافتتاحية والقيود المرحلة المسجلة في دفتر الأستاذ.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PartyDebtRow {
+  const _PartyDebtRow({
+    required this.party,
+    required this.owedByParty,
+    required this.owedToParty,
+  });
+  final Party party;
+  final double owedByParty;
+  final double owedToParty;
+  double get netBalance => owedByParty - owedToParty;
+}
+
+class _DebtMetric extends StatelessWidget {
+  const _DebtMetric({required this.label, required this.value, this.count});
+  final String label;
+  final String value;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 155,
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 6),
+            Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+            if (count != null) Text('$count طرف'),
+          ],
+        ),
+      ),
+    ),
+  );
 }
