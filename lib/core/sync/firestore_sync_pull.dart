@@ -33,6 +33,12 @@ class FirestoreSyncPull {
     'account_movements': 'movements',
     'seller_settlements': 'seller_settlements',
     'ledger_entries': 'ledger_entries',
+    'expense_accounts': 'advanced_expense_accounts',
+    'expenses': 'advanced_expenses',
+    'settlements': 'advanced_settlements',
+    'users': 'advanced_users',
+    'audit_logs': 'advanced_audit',
+    'daily_closings': 'daily_closings',
   };
 
   Future<FirestorePullResult> download(String tenantId) async {
@@ -61,10 +67,19 @@ class FirestoreSyncPull {
       result[entry.value] = _encodeRows(rows);
     }
 
-    // إعدادات الجهاز محلية، وapp_control له قاعدة قراءة مستقلة ومقصود أن
-    // يبقى محميًا. لذلك لا نقرأ مجموعة settings ضمن المزامنة الأولية؛ يتم
-    // فحص app_control منفصلًا قبل الدخول إلى المؤسسة.
-    result['app_settings'] = _encodeRows(const <Map<String, dynamic>>[]);
+    // إعدادات المؤسسة تُخزن كمستند مستقل لكل مفتاح في settings.
+    // لا ننزل app_control هنا لأنه يُقرأ ويُتحقق منه في مسار الدخول المحمي.
+    final settingsSnapshot =
+        await root.collection('settings').get(const GetOptions(source: Source.server));
+    for (final document in settingsSnapshot.docs) {
+      if (document.id == 'app_control') continue;
+      final data = document.data();
+      if (data['deleted'] == true) continue;
+      final value = data['value'];
+      if (value == null) continue;
+      result[document.id] =
+          value is String ? value : jsonEncode(_jsonSafe(value));
+    }
 
     return FirestorePullResult(documents: result, hasData: hasData);
   }
