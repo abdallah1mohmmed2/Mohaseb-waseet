@@ -31,6 +31,7 @@ import '../../../core/sync/tenant_context.dart';
 import '../../../core/sync/tenant_access_service.dart';
 import '../../../core/sync/firebase_usage_meter.dart';
 import 'report_period_filter.dart';
+import 'quick_form_sheet.dart';
 import '../../../core/utils/number_formatters.dart';
 import 'admin_management_page.dart';
 import 'firebase_usage_diagnostics_page.dart';
@@ -7144,6 +7145,26 @@ class _TransactionEntryPageState extends State<TransactionEntryPage> {
       ),
     );
   }
+}
+
+/// يفتح نموذج البيع السريع داخل Bottom Sheet ويعيد استخدام نموذج الحفظ الأصلي.
+Future<void> showQuickSaleForm(BuildContext context) {
+  return showQuickFormSheet(
+    context: context,
+    title: 'عملية بيع جديدة',
+    icon: Icons.add_shopping_cart_rounded,
+    child: const _EmbeddedSaleForm(),
+  );
+}
+
+/// يفتح نموذج الدفع السريع داخل Bottom Sheet ويعيد استخدام نموذج التحويل الأصلي.
+Future<void> showQuickPaymentForm(BuildContext context) {
+  return showQuickFormSheet(
+    context: context,
+    title: 'تسجيل دفعة',
+    icon: Icons.payments_outlined,
+    child: const _EmbeddedPaymentForm(),
+  );
 }
 
 class _EmbeddedSaleForm extends StatefulWidget {
