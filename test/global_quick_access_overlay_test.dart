@@ -12,7 +12,7 @@ void main() {
     GlobalQuickAccessOverlay.visible.value = false;
   });
 
-  testWidgets('يعرض زر الوصول السريع ويمكن سحبه ويفتح واجهات التطبيق',
+  testWidgets('يعرض زر الوصول السريع القابل للسحب ويعرض الفورمات المختصرة فقط',
       (tester) async {
     await tester.view.setPhysicalSize(const Size(900, 1600));
     await tester.view.setDevicePixelRatio(1);
@@ -39,22 +39,26 @@ void main() {
     await tester.tap(floatingButton);
     await tester.pumpAndSettle();
 
+    expect(find.text('الفورمات المختصرة'), findsOneWidget);
+    for (final label in [
+      'عملية بيع جديدة',
+      'تسجيل دفعة',
+      'إضافة مصروف',
+      'إضافة ضريبة',
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+
+    // القائمة العائمة لا تعيد فتح صفحات التنقل الكاملة.
     for (final label in [
       'المبيعات',
       'الأطراف والعملاء',
       'الصناديق',
       'التقارير',
-      'دفعة جديدة',
       'الحسابات والحركات',
-      'المصروفات',
-      'الضريبة اليومية',
       'دفتر اليومية',
     ]) {
-      expect(find.text(label), findsOneWidget);
+      expect(find.text(label), findsNothing);
     }
-
-    expect(find.text('عملية بيع جديدة'), findsNothing);
-    expect(find.text('إضافة مصروف'), findsNothing);
-    expect(find.text('إضافة ضريبة'), findsNothing);
   });
 }
