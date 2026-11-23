@@ -2,7 +2,7 @@ name: Flutter code audit and Android debug build
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
     paths:
       - '.github/workflows/flutter-audit-build.yml'
       - 'lib/**'
@@ -12,7 +12,7 @@ on:
       - 'android/**'
       - 'firestore.rules'
   pull_request:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 
 permissions:
