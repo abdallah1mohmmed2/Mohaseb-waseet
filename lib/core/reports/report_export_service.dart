@@ -1038,7 +1038,7 @@ class ReportExportService {
           party.name,
           formatWholeDown(seller ? summary.owedToParty : summary.owedByParty),
           formatWholeDown(seller ? summary.owedByParty : summary.owedToParty),
-          formatBalanceWithDirection(balance),
+          formatWholeDown(balance),
         ]);
       }
       final balance = seller
@@ -1046,8 +1046,8 @@ class ReportExportService {
           : owedByTotal - owedToTotal;
       return ReportTable(
         title: seller
-            ? 'تقرير حسابات الرعويين'
-            : 'تقرير حسابات العملاء',
+            ? 'تقرير حسابات ${store.term('seller')}ين'
+            : 'تقرير حسابات ${store.term('customerPlural')}',
         headers: [
           seller ? 'الرعوي' : 'العميل',
           seller ? 'له' : 'عليه',
