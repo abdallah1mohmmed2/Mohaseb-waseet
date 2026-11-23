@@ -41,7 +41,8 @@ class _GlobalQuickAccessOverlayState extends State<GlobalQuickAccessOverlay> {
   }
 
   Future<void> _openQuickAccess() async {
-    final navigatorContext = navigatorKey.currentContext;
+    final navigator = navigatorKey.currentState;
+    final navigatorContext = navigator?.overlay?.context;
     if (navigatorContext == null) return;
     await showModalBottomSheet<void>(
       context: navigatorContext,
