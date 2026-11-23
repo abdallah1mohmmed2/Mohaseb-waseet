@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/features/dashboard/presentation/dashboard_quick_actions.dart';
 import '../lib/features/dashboard/presentation/functional_pages.dart';
-import '../lib/features/dashboard/presentation/advanced_pages.dart' hide money;
 
 void main() {
   group('Dashboard quick actions', () {
@@ -17,24 +16,31 @@ void main() {
           'تسجيل دفعة',
           'قيد يومي من / إلى',
           'إدارة الصناديق',
-          'حسابات المصروفات',
-          'الضريبة اليومية',
+          'إضافة مصروف',
+          'إضافة ضريبة',
           'التقارير',
         ],
       );
     });
 
-    test('keeps each shortcut connected to its existing page type', () {
+    test('opens only sale, payment, expense and tax as quick forms', () {
       final actions = buildDashboardQuickActions();
 
-      expect(actions[0].page, isA<TransactionEntryPage>());
-      expect((actions[0].page as TransactionEntryPage).initialTab, 0);
-      expect(actions[1].page, isA<TransactionEntryPage>());
-      expect((actions[1].page as TransactionEntryPage).initialTab, 1);
+      for (final index in [0, 1, 4, 5]) {
+        expect(actions[index].openForm, isNotNull);
+        expect(actions[index].page, isNull);
+      }
+    });
+
+    test('keeps all remaining shortcuts connected to their original pages', () {
+      final actions = buildDashboardQuickActions();
+
+      for (final index in [2, 3, 6]) {
+        expect(actions[index].openForm, isNull);
+        expect(actions[index].page, isNotNull);
+      }
       expect(actions[2].page, isA<AccountMovementsPage>());
       expect(actions[3].page, isA<CashBoxesPage>());
-      expect(actions[4].page, isA<ExpensesPage>());
-      expect(actions[5].page, isA<DailyTaxPage>());
       expect(actions[6].page, isA<ReportsPage>());
     });
   });
