@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'functional_pages.dart';
+import 'dashboard_quick_actions.dart';
 import 'advanced_pages.dart' hide money;
 import 'google_drive_backup_page.dart';
 import 'fiscal_year_page.dart';
@@ -144,43 +145,7 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Future<void> _showQuickActions() async {
-    final actions = <({String label, IconData icon, Widget page})>[
-      (
-        label: 'عملية بيع جديدة',
-        icon: Icons.add_shopping_cart_rounded,
-        page: const TransactionEntryPage(initialTab: 0),
-      ),
-      (
-        label: 'تسجيل دفعة',
-        icon: Icons.payments_outlined,
-        page: const TransactionEntryPage(initialTab: 1),
-      ),
-      (
-        label: 'قيد يومي من / إلى',
-        icon: Icons.swap_horiz_rounded,
-        page: const AccountMovementsPage(),
-      ),
-      (
-        label: 'إدارة الصناديق',
-        icon: Icons.account_balance_wallet_outlined,
-        page: const CashBoxesPage(),
-      ),
-      (
-        label: "حسابات ${AppStore.instance.term('expensePlural')}",
-        icon: Icons.money_off,
-        page: const ExpensesPage(),
-      ),
-      (
-        label: 'الضريبة اليومية',
-        icon: Icons.receipt_long,
-        page: const DailyTaxPage(),
-      ),
-      (
-        label: 'التقارير',
-        icon: Icons.bar_chart_rounded,
-        page: const ReportsPage(),
-      ),
-    ];
+    final actions = buildDashboardQuickActions();
 
     await showModalBottomSheet<void>(
       context: context,
@@ -231,9 +196,7 @@ class _DashboardPageState extends State<DashboardPage> {
                           size: 16),
                       onTap: () {
                         Navigator.of(sheetContext).pop();
-                        Navigator.of(this.context).push(
-                          FuturePageRoute(page: action.page),
-                        );
+                        openDashboardQuickAction(this.context, action);
                       },
                     ),
                   );
@@ -573,43 +536,18 @@ class _HomeContentState extends State<_HomeContent> {
                     style: theme.textTheme.titleLarge
                         ?.copyWith(fontWeight: FontWeight.w800)),
                 const SizedBox(height: 12),
-                Wrap(spacing: 10, runSpacing: 10, children: [
-                  _QuickAction(
-                      label: 'عملية بيع جديدة',
-                      icon: Icons.add_shopping_cart_rounded,
-                      onTap: () => Navigator.of(context).push(FuturePageRoute(
-                          page: const TransactionEntryPage(initialTab: 0)))),
-                  _QuickAction(
-                      label: 'تسجيل دفعة',
-                      icon: Icons.payments_outlined,
-                      onTap: () => Navigator.of(context).push(FuturePageRoute(
-                          page: const TransactionEntryPage(initialTab: 1)))),
-                  _QuickAction(
-                      label: 'قيد يومي من / إلى',
-                      icon: Icons.swap_horiz_rounded,
-                      onTap: () => Navigator.of(context).push(
-                          FuturePageRoute(page: const AccountMovementsPage()))),
-                  _QuickAction(
-                      label: 'إدارة الصناديق',
-                      icon: Icons.account_balance_wallet_outlined,
-                      onTap: () => Navigator.of(context)
-                          .push(FuturePageRoute(page: const CashBoxesPage()))),
-                  _QuickAction(
-                      label: "حسابات ${AppStore.instance.term('expensePlural')}",
-                      icon: Icons.money_off,
-                      onTap: () => Navigator.of(context)
-                          .push(FuturePageRoute(page: const ExpensesPage()))),
-                  _QuickAction(
-                      label: 'الضريبة اليومية',
-                      icon: Icons.receipt_long,
-                      onTap: () => Navigator.of(context)
-                          .push(FuturePageRoute(page: const DailyTaxPage()))),
-                  _QuickAction(
-                      label: 'التقارير',
-                      icon: Icons.bar_chart_rounded,
-                      onTap: () => Navigator.of(context)
-                          .push(FuturePageRoute(page: const ReportsPage())))
-                ]),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: buildDashboardQuickActions()
+                      .map((action) => _QuickAction(
+                            label: action.label,
+                            icon: action.icon,
+                            onTap: () =>
+                                openDashboardQuickAction(context, action),
+                          ))
+                      .toList(growable: false),
+                ),
                 const SizedBox(height: 22),
                 Card(
                     child: Padding(
