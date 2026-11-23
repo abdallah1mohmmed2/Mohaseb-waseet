@@ -1809,7 +1809,10 @@ class AppStore extends ChangeNotifier {
     final gross = quantity * unitPrice;
     final sellerFee = gross * sellerFeeRate / 100;
     final buyerFee = manualCustomerFee ?? (gross * customerFeeRate / 100);
-    final taxes = gross * taxRate / 100;
+    // Keep the tax percentage originally applied to this sale; later global
+    // setting changes must not rewrite historical tax when editing a sale.
+    final originalTaxRate = sale.gross > 0 ? sale.taxes / sale.gross : taxRate;
+    final taxes = gross * originalTaxRate;
     final sellerNet = gross - sellerFee;
     final customerTotal = gross + buyerFee + taxes;
     LedgerStore.instance.entries
@@ -2074,7 +2077,6 @@ class AppStore extends ChangeNotifier {
     final returnedTaxes = sale.taxes * ratio;
     final returnedSellerNet = sale.net * ratio;
     final returnedCustomerTotal = sale.customerTotal * ratio;
-    sale.returnedQuantity += quantity;
     final returnReference = _id('RETURN');
     await LedgerStore.instance.recordJournal(
         persist: false,
@@ -2110,6 +2112,8 @@ class AppStore extends ChangeNotifier {
                 description: 'عكس ضريبة البيع للإرجاع $saleId',
                 debit: returnedTaxes),
         ]);
+    // Update the quantity only after the reversing journal was accepted.
+    sale.returnedQuantity += quantity;
     await _commit();
   }
 
@@ -2118,10 +2122,54 @@ class AppStore extends ChangeNotifier {
       throw const FormatException('لا تملك صلاحية إلغاء البيع');
     final sale = sales.firstWhere((e) => e.id == saleId);
     if (sale.voided) throw const FormatException('البيع ملغى مسبقًا');
-    final cashBoxId = cashBoxes.isEmpty ? '' : cashBoxes.first.id;
-    if ((sale.paid > 0 || sale.deliveredToSeller > 0) && cashBoxId.isEmpty)
-      throw const FormatException(
-          'يلزم وجود صندوق نقدي لعكس الدفعات والمسلمات');
+
+    final remainingRatio =
+        ((sale.quantity - sale.returnedQuantity) / sale.quantity)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    if (sale.quantity <= 0 || remainingRatio < 0)
+      throw const FormatException('كمية البيع غير صالحة للإلغاء');
+
+    // Resolve the original cash boxes from the linked movements. Never refund
+    // money to cashBoxes.first when the original transaction used another box.
+    final refundByCashBox = <String, double>{};
+    if (sale.paid > 0) {
+      for (final movement in cashMovements.where((item) =>
+          item.partyId == sale.customerId &&
+          item.type == 'قبض' &&
+          item.description.contains(sale.id))) {
+        refundByCashBox.update(
+          movement.cashBoxId,
+          (amount) => amount + movement.amount,
+          ifAbsent: () => movement.amount,
+        );
+      }
+      final recordedRefund = refundByCashBox.values.fold<double>(
+          0, (sum, amount) => sum + amount);
+      if ((recordedRefund - sale.paid).abs() > 0.005) {
+        throw const FormatException(
+            'تعذر تحديد صناديق قبض البيع بدقة؛ أوقفنا الإلغاء لحماية أرصدة الصناديق.');
+      }
+    }
+
+    final deliveryByCashBox = <String, double>{};
+    if (sale.deliveredToSeller > 0) {
+      for (final settlement in sellerSettlements.where(
+          (item) => item.reference == sale.id)) {
+        deliveryByCashBox.update(
+          settlement.cashBoxId,
+          (amount) => amount + settlement.amount,
+          ifAbsent: () => settlement.amount,
+        );
+      }
+      final recordedDelivery = deliveryByCashBox.values.fold<double>(
+          0, (sum, amount) => sum + amount);
+      if ((recordedDelivery - sale.deliveredToSeller).abs() > 0.005) {
+        throw const FormatException(
+            'تعذر تحديد صندوق مسلمات البيع بدقة؛ أوقفنا الإلغاء لحماية الأرصدة.');
+      }
+    }
+
     final voidReference = '${sale.id}:VOID';
     final removedPaymentIds = payments
         .where((payment) => payment.saleId == sale.id)
@@ -2131,78 +2179,62 @@ class AppStore extends ChangeNotifier {
         .where((item) => item.reference == sale.id)
         .map((item) => item.id)
         .toList(growable: false);
-    payments.removeWhere((payment) => payment.saleId == sale.id);
-    sellerSettlements.removeWhere((item) => item.reference == sale.id);
-    _pendingSyncDeletes.addAll([
-      ...removedPaymentIds.map((id) => {'collection': 'payments', 'id': id}),
-      ...removedSettlementIds
-          .map((id) => {'collection': 'seller_settlements', 'id': id}),
-    ]);
-    if (sale.paid > 0)
-      await _cash(
-          cashBoxId: cashBoxId,
-          type: 'صرف',
-          amount: sale.paid,
-          partyId: sale.customerId,
-          reference: voidReference,
-          description: 'رد دفعة البيع الملغى ${sale.id}',
-          kind: 'رد دفعة');
-    if (sale.deliveredToSeller > 0)
-      await _cash(
-          cashBoxId: cashBoxId,
-          type: 'قبض',
-          amount: sale.deliveredToSeller,
-          partyId: sale.sellerId,
-          reference: voidReference,
-          description: 'استرداد مسلمات البيع الملغى ${sale.id}',
-          kind: 'استرداد مسلمات');
+
+    final remainingCustomerTotal = sale.customerTotal * remainingRatio;
+    final remainingSellerNet = sale.net * remainingRatio;
+    final remainingSellerFee = sale.fees * remainingRatio;
+    final remainingCustomerFee = sale.customerFee * remainingRatio;
+    final remainingTaxes = sale.taxes * remainingRatio;
+
     final lines = <LedgerLine>[
-      LedgerLine(
-          accountId: sale.customerId,
-          accountType: 'customer',
-          description: 'عكس قيمة البيع الملغى',
-          credit: sale.customerTotal),
-      LedgerLine(
-          accountId: sale.sellerId,
-          accountType: 'seller',
-          description: 'عكس صافي مستحقات البيع الملغى',
-          debit: sale.net),
-      if (sale.fees > 0)
+      if (remainingCustomerTotal > 0)
+        LedgerLine(
+            accountId: sale.customerId,
+            accountType: 'customer',
+            description: 'عكس قيمة البيع الملغى المتبقية',
+            credit: remainingCustomerTotal),
+      if (remainingSellerNet > 0)
+        LedgerLine(
+            accountId: sale.sellerId,
+            accountType: 'seller',
+            description: 'عكس صافي مستحقات البيع الملغى المتبقية',
+            debit: remainingSellerNet),
+      if (remainingSellerFee > 0)
         LedgerLine(
             accountId: 'seller_fees',
             accountType: 'system',
             description: 'عكس عمولة البائع للبيع الملغى',
-            debit: sale.fees),
-      if (sale.customerFee > 0)
+            debit: remainingSellerFee),
+      if (remainingCustomerFee > 0)
         LedgerLine(
             accountId: 'customer_fees',
             accountType: 'system',
             description: 'عكس عمولة العميل للبيع الملغى',
-            debit: sale.customerFee),
-      if (sale.taxes > 0)
+            debit: remainingCustomerFee),
+      if (remainingTaxes > 0)
         LedgerLine(
             accountId: 'taxes',
             accountType: 'system',
             description: 'عكس ضريبة البيع الملغى',
-            debit: sale.taxes),
-      if (sale.paid > 0)
+            debit: remainingTaxes),
+      for (final entry in refundByCashBox.entries)
         LedgerLine(
-            accountId: 'cash:$cashBoxId',
+            accountId: 'cash:${entry.key}',
             accountType: 'cash',
-            description: 'رد الدفعة من الصندوق',
-            credit: sale.paid),
-      if (sale.deliveredToSeller > 0)
-        LedgerLine(
-            accountId: 'cash:$cashBoxId',
-            accountType: 'cash',
-            description: 'استرداد المسلمات إلى الصندوق',
-            debit: sale.deliveredToSeller),
+            description: 'رد دفعة البيع من الصندوق الأصلي',
+            credit: entry.value),
       if (sale.paid > 0)
         LedgerLine(
             accountId: sale.customerId,
             accountType: 'customer',
             description: 'تسوية رد دفعة العميل',
             debit: sale.paid),
+      for (final entry in deliveryByCashBox.entries)
+        LedgerLine(
+            accountId: 'cash:${entry.key}',
+            accountType: 'cash',
+            description: 'استرداد المسلمات إلى الصندوق الأصلي',
+            debit: entry.value),
       if (sale.deliveredToSeller > 0)
         LedgerLine(
             accountId: sale.sellerId,
@@ -2210,8 +2242,45 @@ class AppStore extends ChangeNotifier {
             description: 'تسوية استرداد مسلمات البائع',
             credit: sale.deliveredToSeller),
     ];
-    await LedgerStore.instance.recordJournal(
-        reference: voidReference, lines: lines, persist: false, notify: false);
+
+    // If the sale was already fully returned, only mark it voided; a zero-value
+    // journal is invalid and the return journal already reversed the sale.
+    if (lines.isNotEmpty) {
+      await LedgerStore.instance.recordJournal(
+          reference: voidReference,
+          lines: lines,
+          persist: false,
+          notify: false);
+    }
+
+    for (final entry in refundByCashBox.entries) {
+      await _cash(
+          cashBoxId: entry.key,
+          type: 'صرف',
+          amount: entry.value,
+          partyId: sale.customerId,
+          reference: voidReference,
+          description: 'رد دفعة البيع الملغى ${sale.id}',
+          kind: 'رد دفعة');
+    }
+    for (final entry in deliveryByCashBox.entries) {
+      await _cash(
+          cashBoxId: entry.key,
+          type: 'قبض',
+          amount: entry.value,
+          partyId: sale.sellerId,
+          reference: voidReference,
+          description: 'استرداد مسلمات البيع الملغى ${sale.id}',
+          kind: 'استرداد مسلمات');
+    }
+
+    payments.removeWhere((payment) => payment.saleId == sale.id);
+    sellerSettlements.removeWhere((item) => item.reference == sale.id);
+    _pendingSyncDeletes.addAll([
+      ...removedPaymentIds.map((id) => {'collection': 'payments', 'id': id}),
+      ...removedSettlementIds
+          .map((id) => {'collection': 'seller_settlements', 'id': id}),
+    ]);
     sale.returnedQuantity = sale.quantity;
     sale.voided = true;
     await _commit();
@@ -2300,8 +2369,7 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  String _id(String prefix) =>
-      '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+  String _id(String prefix) => '$prefix-${const Uuid().v4()}';
 
   Future<void> _enqueueSyncEvents(
     DatabaseExecutor tx, {
