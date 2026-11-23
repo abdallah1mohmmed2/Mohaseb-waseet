@@ -116,7 +116,5 @@ void main() {
     print(report);
   },
       timeout: const Timeout(Duration(minutes: 5)),
-      skip: !File('/home/ubuntu/market_accounting/market_accounting_20000_comprehensive_test_backup.json').existsSync()
-          ? 'يتطلب ملف بيانات أداء 20000 عملية غير مرفق بالمستودع.'
-          : false);
+      skip: !File('/home/ubuntu/market_accounting/market_accounting_20000_comprehensive_test_backup.json').existsSync());
 }
