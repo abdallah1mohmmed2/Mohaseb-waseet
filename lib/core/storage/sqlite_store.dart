@@ -114,7 +114,7 @@ class SqliteStore {
     'daily_taxes', 'account_movements', 'cash_movements',
     'seller_settlements', 'ledger_entries', 'expense_accounts', 'expenses',
     'settlements', 'users', 'audit_logs', 'sync_queue', 'daily_closings',
-    'app_settings', 'opening_balances', 'fiscal_years', 'sync_outbox',
+    'app_settings', 'opening_balances', 'fiscal_years', 'fiscal_archives', 'sync_outbox',
   ];
 
   Future<bool> _hasProtectedLocalData(DatabaseExecutor db) async {
@@ -394,7 +394,7 @@ class SqliteStore {
       }
     }
     var completedLists = 0;
-    const totalLists = 19;
+    const totalLists = 22;
     Future<void> insertList(
         String key, Future<void> Function(Map<String, dynamic>) insert) async {
       final rows = _list(docs[key], key);
@@ -450,6 +450,55 @@ class SqliteStore {
               'active': _bool(r['active'])
             },
             conflictAlgorithm: ConflictAlgorithm.ignore));
+    await insertList(
+        'fiscal_years',
+        (r) async => db.insert(
+            'fiscal_years',
+            {
+              'year': _number(r['year']).toInt(),
+              'starts_at': _text(r, 'startsAt'),
+              'ends_at': _text(r, 'endsAt'),
+              'status': _text(r, 'status', 'open'),
+              'archive_drive_file_id': _text(r, 'archiveDriveFileId'),
+              'archive_sha256': _text(r, 'archiveSha256'),
+              'closed_at': r['closedAt'],
+              'closed_by': r['closedBy'],
+              'created_at': _text(r, 'createdAt'),
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace));
+    await insertList(
+        'fiscal_archives',
+        (r) async => db.insert(
+            'fiscal_archives',
+            {
+              'id': _text(r, 'id'),
+              'fiscal_year': _number(r['fiscalYear']).toInt(),
+              'drive_file_id': _text(r, 'driveFileId'),
+              'local_path': _text(r, 'localPath'),
+              'sha256': _text(r, 'sha256'),
+              'record_count': _number(r['recordCount']).toInt(),
+              'created_at': _text(r, 'createdAt'),
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace));
+    await insertList(
+        'opening_balances',
+        (r) async => db.insert(
+            'opening_balances',
+            {
+              'id': _text(r, 'id'),
+              'fiscal_year': _number(r['fiscalYear']).toInt(),
+              'account_id': _text(r, 'accountId'),
+              'account_type': _text(r, 'accountType'),
+              'party_id': _text(r, 'partyId'),
+              'cash_box_id': _text(r, 'cashBoxId'),
+              'inventory_item_id': _text(r, 'inventoryItemId'),
+              'debit': _number(r['debit']),
+              'credit': _number(r['credit']),
+              'balance': _number(r['balance']),
+              'source_year': _number(r['sourceYear']).toInt(),
+              'created_at': _text(r, 'createdAt'),
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace));
     await insertList(
         'sales',
         (r) async => db.insert(
@@ -823,6 +872,32 @@ class SqliteStore {
               'createdAt': r['created_at'],
             });
     await put(
+        'fiscal_years',
+        'fiscal_years',
+        (r) => {
+              'year': r['year'],
+              'startsAt': r['starts_at'],
+              'endsAt': r['ends_at'],
+              'status': r['status'],
+              'archiveDriveFileId': r['archive_drive_file_id'],
+              'archiveSha256': r['archive_sha256'],
+              'closedAt': r['closed_at'],
+              'closedBy': r['closed_by'],
+              'createdAt': r['created_at'],
+            });
+    await put(
+        'fiscal_archives',
+        'fiscal_archives',
+        (r) => {
+              'id': r['id'],
+              'fiscalYear': r['fiscal_year'],
+              'driveFileId': r['drive_file_id'],
+              'localPath': r['local_path'],
+              'sha256': r['sha256'],
+              'recordCount': r['record_count'],
+              'createdAt': r['created_at'],
+            });
+    await put(
         'sales',
         'sales',
         (r) => {
@@ -1087,6 +1162,9 @@ class SqliteStore {
       'audit_logs',
       'sync_queue',
       'daily_closings',
+      'opening_balances',
+      'fiscal_archives',
+      'fiscal_years',
       'app_settings',
     ]) {
       await tx.delete(table);
