@@ -31,6 +31,12 @@ import '../../../core/sync/tenant_context.dart';
 import '../../../core/sync/tenant_access_service.dart';
 import '../../../core/sync/firebase_usage_meter.dart';
 
+import 'report_period_filter.dart';
+import 'quick_form_sheet.dart';
+import '../../../core/utils/number_formatters.dart';
+import 'admin_management_page.dart';
+import 'firebase_usage_diagnostics_page.dart';
+
 /// اسم نوع الطرف المعروض اعتماداً على أدواره الفعلية، دون استنتاج دور غير مسجل.
 String partyRoleLabel(Party party) {
   if (party.isSeller && party.isCustomer) return 'رعوي وعميل';
@@ -38,11 +44,6 @@ String partyRoleLabel(Party party) {
   if (party.isCustomer) return 'عميل';
   return 'حساب عام';
 }
-import 'report_period_filter.dart';
-import 'quick_form_sheet.dart';
-import '../../../core/utils/number_formatters.dart';
-import 'admin_management_page.dart';
-import 'firebase_usage_diagnostics_page.dart';
 
 String money(double value) =>
     '${formatWholeDown(value)} ${AppStore.instance.currency}';
