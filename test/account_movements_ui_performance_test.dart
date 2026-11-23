@@ -84,6 +84,9 @@ void main() {
       print(report);
     },
     timeout: const Timeout(Duration(minutes: 5)),
+    skip: !File('/home/ubuntu/market_accounting/test/fixtures/ledger_entries_10000.json').existsSync()
+        ? 'يتطلب ملف بيانات أداء محلياً غير مرفق بالمستودع.'
+        : false,
   );
 }
 
