@@ -144,10 +144,15 @@ class _PartiesPageState extends State<PartiesPage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
               child: PartyCardQuickActions(
-                onNewSale: () => showQuickSaleForm(
+                party: party,
+                onNewSale: (role) => showQuickSaleForm(
                   context,
                   initialPartyId: party.id,
-                  initialPartyRole: party.isSeller ? 'seller' : 'customer',
+                  initialPartyRole: role,
+                ),
+                onAddInventory: () => showInventoryEntryForm(
+                  context,
+                  initialSellerId: party.id,
                 ),
                 onOpenAccount: () => Navigator.of(context).push(
                   MaterialPageRoute(
@@ -290,37 +295,73 @@ class _PartiesPageState extends State<PartiesPage> {
   }
 }
 
-/// اختصارات تظهر أعلى اسم الطرف لتسهيل الانتقال إلى البيع وكشف الحساب.
+/// اختصارات أعلى اسم الطرف، وتُعرض بحسب الأدوار المسجلة له.
 class PartyCardQuickActions extends StatelessWidget {
   const PartyCardQuickActions({
+    required this.party,
     required this.onNewSale,
+    required this.onAddInventory,
     required this.onOpenAccount,
     super.key,
   });
 
-  final VoidCallback onNewSale;
+  final Party party;
+  final ValueChanged<String> onNewSale;
+  final VoidCallback onAddInventory;
   final VoidCallback onOpenAccount;
 
   @override
-  Widget build(BuildContext context) => Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: onNewSale,
-              icon: const Icon(Icons.add_shopping_cart_outlined),
-              label: const Text('بيع جديد'),
-            ),
-            OutlinedButton.icon(
-              onPressed: onOpenAccount,
-              icon: const Icon(Icons.receipt_long_outlined),
-              label: const Text('كشف الحساب'),
-            ),
-          ],
+  Widget build(BuildContext context) {
+    final hasSellerRole = party.isSeller;
+    final hasCustomerRole = party.isCustomer;
+    final hasBothSaleRoles = hasSellerRole && hasCustomerRole;
+    final actions = <Widget>[];
+
+    if (hasSellerRole) {
+      actions.add(
+        OutlinedButton.icon(
+          onPressed: () => onNewSale('seller'),
+          icon: const Icon(Icons.add_shopping_cart_outlined),
+          label: Text(hasBothSaleRoles ? 'بيع كبائع' : 'بيع جديد'),
         ),
       );
+      actions.add(
+        OutlinedButton.icon(
+          onPressed: onAddInventory,
+          icon: const Icon(Icons.inventory_2_outlined),
+          label: const Text('إدخال كمية'),
+        ),
+      );
+    }
+
+    if (hasCustomerRole) {
+      actions.add(
+        OutlinedButton.icon(
+          onPressed: () => onNewSale('customer'),
+          icon: const Icon(Icons.add_shopping_cart_outlined),
+          label: Text(hasBothSaleRoles ? 'بيع كعميل' : 'بيع جديد'),
+        ),
+      );
+    }
+
+    // الحساب العام لا يُعامل تلقائياً كعميل أو بائع؛ يظل كشف الحساب متاحاً فقط.
+    actions.add(
+      OutlinedButton.icon(
+        onPressed: onOpenAccount,
+        icon: const Icon(Icons.receipt_long_outlined),
+        label: const Text('كشف الحساب'),
+      ),
+    );
+
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: actions,
+      ),
+    );
+  }
 }
 
 Future<void> _deactivateParty(BuildContext context, Party party) async {
@@ -542,61 +583,86 @@ class InventoryPage extends StatelessWidget {
     );
   }
 
-  Future<void> _showInventoryForm(BuildContext context) async {
-    final store = AppStoreScope.of(context);
-    String? sellerId = store.sellers.first.id;
-    final quantity = TextEditingController();
-    final note = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Text('إدخال كمية'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            DropdownButtonFormField<String>(
-                initialValue: sellerId,
-                items: store.sellers
-                    .map((s) =>
-                        DropdownMenuItem(value: s.id, child: Text(s.name)))
-                    .toList(),
-                onChanged: (v) => setState(() => sellerId = v),
-                decoration: const InputDecoration(labelText: 'البائع')),
-            TextField(
-                controller: quantity,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'الكمية')),
-            TextField(
-                controller: note,
-                decoration: const InputDecoration(labelText: 'ملاحظات')),
-          ]),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('إلغاء')),
-            FilledButton(
-                onPressed: () async {
-                  try {
-                    await store.addInventory(
-                        sellerId: sellerId!,
-                        quantity: double.parse(quantity.text),
-                        note: note.text);
-                    if (dialogContext.mounted) Navigator.pop(dialogContext);
-                  } catch (e) {
-                    if (context.mounted)
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text(e is FormatException
-                              ? e.message
-                              : 'تعذر الحفظ')));
-                  }
-                },
-                child: const Text('حفظ')),
-          ],
-        ),
-      ),
+  Future<void> _showInventoryForm(BuildContext context) =>
+      showInventoryEntryForm(context);
+}
+
+Future<void> showInventoryEntryForm(
+  BuildContext context, {
+  String? initialSellerId,
+}) async {
+  final store = AppStoreScope.of(context);
+  final sellers = store.sellers;
+  if (sellers.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('أضف بائعاً قبل إدخال كمية للمخزون')),
     );
-    quantity.dispose();
-    note.dispose();
+    return;
   }
+  String? sellerId = sellers.any((seller) => seller.id == initialSellerId)
+      ? initialSellerId
+      : sellers.first.id;
+  final quantity = TextEditingController();
+  final note = TextEditingController();
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: const Text('إدخال كمية'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<String>(
+            initialValue: sellerId,
+            items: sellers
+                .map((seller) => DropdownMenuItem(
+                    value: seller.id, child: Text(seller.name)))
+                .toList(),
+            onChanged: (value) => setState(() => sellerId = value),
+            decoration: const InputDecoration(labelText: 'البائع'),
+          ),
+          TextField(
+            controller: quantity,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'الكمية'),
+          ),
+          TextField(
+            controller: note,
+            decoration: const InputDecoration(labelText: 'ملاحظات'),
+          ),
+        ]),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await store.addInventory(
+                  sellerId: sellerId!,
+                  quantity: double.parse(quantity.text),
+                  note: note.text,
+                );
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(error is FormatException
+                          ? error.message
+                          : 'تعذر الحفظ: $error'),
+                    ),
+                  );
+                }
+              }
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    ),
+  );
+  quantity.dispose();
+  note.dispose();
 }
 
 class SalesPage extends StatefulWidget {
