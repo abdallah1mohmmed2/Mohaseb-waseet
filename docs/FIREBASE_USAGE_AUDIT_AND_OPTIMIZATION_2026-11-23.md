@@ -480,3 +480,47 @@
 - الأحجام المسجلة تقديرية وليست أرقام فوترة.
 - GitHub Actions رقم 56 على commit `a3afb90b15ae32f0855ea8d240424a18088ad40c` انتهى بنجاح: Analyze، مجموعة الاختبارات، بناء Android Debug APK، ورفع Artifact رقم `14845372758`. لا يتضمن هذا الـ workflow بناء Release APK.
 
+
+
+## 25. جرد عمليات Firestore في التطبيق — 23 نوفمبر 2026
+
+تم فحص شجرة Dart في `lib/` على commit `1626d175be732842c742d810c7de2adad1ddede7`، مع تتبع مواقع استعمال Firestore SDK وREST. هذا جرد لمسارات الكود، وليس عداداً لعدد العمليات التي نفذها مستخدم فعلي.
+
+| الملف/المسار | العملية | العدد/النمط | القياس |
+|---|---|---|---|
+| `firestore_sync_pull.dart` | قراءة مجموعات المؤسسة | 19 استعلام مجموعة + استعلام settings = 20 في Pull كامل | مسجل لكل استعلام |
+| `firestore_sync_transport.dart` | رفع عناصر Outbox | دفعة واحدة لكل chunk، بحد أقصى 450 عنصر | مسجل لكل دفعة وموزع حسب المجموعة |
+| `tenant_gate.dart` | قراءة عضوية المستخدم | SDK Server read؛ عند unavailable/deadline يوجد REST fallback | كلا المسارين مسجلان |
+| `tenant_gate.dart` | قراءة `settings/app_control` | مستند واحد عند فحص الوصول | مسجل |
+| `tenant_access_service.dart` | قراءة العضوية والمستخدم | قراءتان Server عند استدعاء مسارات التحقق ذات الصلة | مسجلتان |
+| `tenant_access_service.dart` | إرسال إشعار وقراءة الإشعارات | إضافة مستند إشعار + استعلام قائمة الإشعارات | مسجلان |
+| `admin_provisioning_service.dart` | فحص المؤسسة والمستخدم | قراءتا مستند | مسجلتان |
+| `admin_provisioning_service.dart` | إنشاء مؤسسة وربط مستخدم | كتابة مؤسسة مفردة؛ ثم batch من كتابتين `users` و`members` | مسجل |
+| `admin_management_page.dart` | جلب المؤسسات | Query بحد أقصى 100 مستند | مسجل |
+| `admin_management_page.dart` | متابعة المؤسسات والأعضاء | مستمعان snapshots (tenant list وmember list) | مسجل عبر تغييرات المستندات مع تمييز انتقال cache إلى server |
+| `firebase_connectivity_diagnostics.dart` | تشخيص REST | قراءة مستند المؤسسة، وقراءة العضوية كـ SDK، وREST fallback عند تعذر SDK | مسجل لكل محاولة/مسار |
+
+### عمليات ليست Firestore
+
+- `FirebaseAuthService` وتحديث ID token و`getIdToken` وsign-in/sign-out تخص Firebase Authentication، ولا تُحتسب Firestore document reads.
+- `Firebase.app()` وقراءة project/app options وDNS وفحص الاتصال لا تمثل Firestore document read بحد ذاتها.
+- `enableNetwork()` لا ينفذ استعلام بيانات بذاته.
+- `AdvancedStore.uploadCloudBackup` و`syncNow` يستخدمان Dio إلى `API_BASE_URL` (Backend API) مع Firebase ID token؛ لا يرسلان مباشرة إلى Firestore SDK. يجب قياس تكاليف Backend بشكل منفصل.
+- عمليات SQLite في المستودعات وعدادات القياس ليست عمليات Firestore.
+
+### حدود الجرد
+
+- تم حصر استدعاءات Firestore الظاهرة في مصادر Dart التطبيقية ومساراتها المباشرة؛ قد توجد عمليات إضافية في خدمات Backend أو Cloud Functions أو Firebase Console أو نسخ أخرى من التطبيق غير موجودة في هذا المستودع.
+- مستمع snapshots لا يمكن تحويل عدد تغييرات المستندات في كل جلسة إلى تكلفة فعلية من الكود وحده؛ يتوقف على البيانات والتغييرات الفعلية ومدة اتصال المستخدم.
+- قراءات cache لا تعادل دائماً قراءات خادم فوترة؛ العداد يسجل source لتفريقهما، وتظل أرقام الفوترة المرجع النهائي من Firebase Console/Billing Export.
+- لم تُجرَ تغييرات على قواعد Firestore أو منطق المزامنة خلال الجرد.
+
+### التحقق الآلي على أحدث commit وقت الفحص
+
+- أحدث commit وقت بدء التحقق: `1626d175be732842c742d810c7de2adad1ddede7`.
+- GitHub Actions Run 57: `45256685166`، حدثه `pull_request` على PR #3.
+- Flutter Analyze: `success`.
+- Flutter test suite: `success`.
+- Android Debug APK: كان قيد البناء عند آخر استعلام؛ لا يوجد Artifact منشور في ذلك الاستعلام.
+- الـ workflow الحالي لا ينفذ `flutter build apk --release`؛ يقتصر على Debug APK.
+- لا يعتبر هذا التوثيق إكمالاً لنتيجة البناء حتى تتوفر حالة نهائية وArtifact على نفس commit.
