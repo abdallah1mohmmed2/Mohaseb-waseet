@@ -2522,6 +2522,44 @@ class AppStore extends ChangeNotifier {
     for (final entry in LedgerStore.instance.entries) {
       await enqueue('ledger_entries', entry.id, entry.toJson());
     }
+    final advanced = AdvancedStore.instance;
+    for (final item in advanced.expenseAccounts) {
+      await enqueue('expense_accounts', item.id, item.toJson());
+    }
+    for (final item in advanced.expenses) {
+      await enqueue('expenses', item.id, item.toJson());
+    }
+    for (final item in advanced.settlements) {
+      await enqueue('settlements', item.id, item.toJson());
+    }
+    for (final item in advanced.users) {
+      await enqueue('users', item.id, item.toJson());
+    }
+    for (final item in advanced.audit) {
+      await enqueue('audit_logs', item.id, item.toJson());
+    }
+    final closingRows = await tx.query('daily_closings');
+    for (final row in closingRows) {
+      final id = '${row['id'] ?? ''}';
+      if (id.isEmpty) continue;
+      await enqueue('daily_closings', id, {
+        'id': id,
+        'closingDate': row['closing_date'],
+        'status': row['status'],
+        'salesCount': row['sales_count'],
+        'salesTotal': row['sales_total'],
+        'ledgerDebit': row['ledger_debit'],
+        'ledgerCredit': row['ledger_credit'],
+        'cashTotalOpening': row['cash_total_opening'],
+        'cashTotalClosing': row['cash_total_closing'],
+        'integrityHash': row['integrity_hash'],
+        'closedBy': row['closed_by'],
+        'closedAt': row['closed_at'],
+        'reopenedBy': row['reopened_by'],
+        'reopenedAt': row['reopened_at'],
+        'note': row['note'],
+      });
+    }
     final settings = <String, dynamic>{
       'feeRate': feeRate,
       'customerFeeRate': customerFeeRate,
