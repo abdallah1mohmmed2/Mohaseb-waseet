@@ -16,6 +16,9 @@ class SyncRuntime {
 
   SyncCoordinator? _coordinator;
   String? _tenantId;
+  String? _syncPausedReason;
+
+  String? get syncPausedReason => _syncPausedReason;
 
   Future<void> configureAndStart(String tenantId) async {
     // Prevent callbacks from the previous tenant while switching databases.
@@ -29,6 +32,13 @@ class SyncRuntime {
     // replaced by a partial cloud snapshot: bootstrap enforces this atomically.
     final remote = await FirestoreSyncPull().download(tenantId);
     if (remote.hasData) {
+      if (await SqliteStore.instance.hasProtectedLocalData()) {
+        // Keep both copies intact. Login continues in local mode, but outgoing
+        // writes stay disabled until an explicit conflict-aware merge exists.
+        _syncPausedReason =
+            'توجد بيانات محلية وبيانات سحابية لهذه المؤسسة. تم فتح البيانات المحلية دون مزامنة لحماية السجلات من الاستبدال. يلزم إجراء مطابقة آمنة قبل استئناف المزامنة.';
+        return;
+      }
       await SqliteStore.instance.importCloudBootstrapDocuments(
           remote.documents);
       await AppStore.instance.reloadFromStorage();
@@ -73,6 +83,7 @@ class SyncRuntime {
   Future<void> dispose() async {
     SyncHooks.onCommit = null;
     _tenantId = null;
+    _syncPausedReason = null;
     final coordinator = _coordinator;
     _coordinator = null;
     await coordinator?.dispose();
