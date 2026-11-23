@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/store/app_store.dart';
 import '../../../core/widgets/future_animations.dart';
 import 'advanced_pages.dart' hide money;
 import 'functional_pages.dart';
