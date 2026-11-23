@@ -2560,6 +2560,56 @@ class AppStore extends ChangeNotifier {
         'note': row['note'],
       });
     }
+    final fiscalYears = await tx.query('fiscal_years');
+    for (final row in fiscalYears) {
+      final year = row['year'];
+      if (year == null) continue;
+      await enqueue('fiscal_years', '$year', {
+        'year': year,
+        'startsAt': row['starts_at'],
+        'endsAt': row['ends_at'],
+        'status': row['status'],
+        'archiveDriveFileId': row['archive_drive_file_id'],
+        'archiveSha256': row['archive_sha256'],
+        'closedAt': row['closed_at'],
+        'closedBy': row['closed_by'],
+        'createdAt': row['created_at'],
+      });
+    }
+    final fiscalArchives = await tx.query('fiscal_archives');
+    for (final row in fiscalArchives) {
+      final id = '${row['id'] ?? ''}';
+      if (id.isEmpty) continue;
+      await enqueue('fiscal_archives', id, {
+        'id': id,
+        'fiscalYear': row['fiscal_year'],
+        'driveFileId': row['drive_file_id'],
+        // A local path is device-specific and must never be copied to peers.
+        'localPath': '',
+        'sha256': row['sha256'],
+        'recordCount': row['record_count'],
+        'createdAt': row['created_at'],
+      });
+    }
+    final openingBalances = await tx.query('opening_balances');
+    for (final row in openingBalances) {
+      final id = '${row['id'] ?? ''}';
+      if (id.isEmpty) continue;
+      await enqueue('opening_balances', id, {
+        'id': id,
+        'fiscalYear': row['fiscal_year'],
+        'accountId': row['account_id'],
+        'accountType': row['account_type'],
+        'partyId': row['party_id'],
+        'cashBoxId': row['cash_box_id'],
+        'inventoryItemId': row['inventory_item_id'],
+        'debit': row['debit'],
+        'credit': row['credit'],
+        'balance': row['balance'],
+        'sourceYear': row['source_year'],
+        'createdAt': row['created_at'],
+      });
+    }
     final settings = <String, dynamic>{
       'feeRate': feeRate,
       'customerFeeRate': customerFeeRate,
