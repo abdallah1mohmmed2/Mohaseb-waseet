@@ -355,3 +355,35 @@
 - SHA-256 لأرشيف Artifact: `ea11dc2c0c84733a6403c6bcd211d51d954af06031a6cb7885acf9179caac7c4`.
 
 **مهم:** هذا التشغيل سبق تحسينات القياس في commit `b9c78ee240ca681fbf6f6ec55708b51909227b10`. يجب انتظار Workflow جديد على commit الأحدث قبل إعلان نجاح أحدث نسخة.
+
+## 21. جرد عمليات Firestore حسب الملف والسيناريو
+
+هذا الجدول يفرق بين استدعاءات SDK والـqueries والكتابات المنفذة. الأعداد المتغيرة موضحة كحد متوقع أو شرط، وليست أرقام فوترة.
+
+| العملية / الملف | المجموعة أو المورد | متى تنفذ | عدد الطلبات من المصدر | التصنيف |
+|---|---|---|---|---|
+| `FirestoreSyncPull.download` — `firestore_sync_pull.dart` | 19 مجموعة مؤسسية + `settings` | Pull كامل عند تهيئة المزامنة | 20 server queries لكل Pull كامل | مزامنة |
+| قراءة `settings/app_control` — `tenant_gate.dart` | settings | التحقق من التحكم عند الدخول | get واحد عند تحقق الشرط | صلاحيات/دخول |
+| قراءة `users/{uid}` و`members/{uid}` — `tenant_gate.dart` | users / members | تحديد المؤسسة والعضوية | get لكل مستند عند الحاجة | صلاحيات/دخول |
+| `boundTenantId` و`_readMembership` — `tenant_access_service.dart` | users / members | استعادة سياق المؤسسة والتحقق منه | get مشروط لكل مستند | صلاحيات |
+| `fetchNotifications` — `tenant_access_service.dart` | notifications | فتح/تحميل الإشعارات | استعلامان في المسار الحالي | فتح شاشة |
+| `sendNotification` — `tenant_access_service.dart` | notifications | إرسال إشعار | add واحد | كتابة |
+| `_trackedRead` — `admin_provisioning_service.dart` | tenants / users | إنشاء مؤسسة أو ربط مستخدم | get واحد لكل فحص مباشر | تحقق/قراءة |
+| `_trackedWrite` — `admin_provisioning_service.dart` | tenants / users / members | إنشاء مؤسسة أو ربط مستخدم | set واحد أو batch commit واحد | كتابة |
+| `_loadTenants` — `admin_management_page.dart` | tenants | فتح إدارة المؤسسات | query واحد لكل تحميل | فتح شاشة |
+| `_watchTenants` و`_watchMembers` — `admin_management_page.dart` | tenants / members | فتح إدارة المؤسسات أو اختيار مؤسسة | listener لكل اشتراك؛ تحديثاته لاحقاً حسب التغييرات | snapshots |
+| `FirebaseConnectivityDiagnostics.run` | tenants / members | تشغيل التشخيص يدوياً | REST GET لمستند المؤسسة، وSDK membership attempts حتى 3، ثم REST fallback عند الحاجة | تشخيص |
+| `FirestoreSyncTransport.push` | المجموعة المحددة في كل Outbox item | بعد حفظ محلي أو عودة اتصال | batch commit واحد لكل دفعة؛ كل item يترجم إلى batch.set | كتابة/مزامنة |
+| `FirebaseAuthService.signIn` | Firebase Authentication | تسجيل الدخول | Auth فقط؛ لا يمثل Firestore read | مصادقة |
+| `SyncOutboxRepository` و`SyncEngine` | SQLite المحلي | تجهيز/قراءة/تحديث Outbox | لا استدعاءات Firestore بذاتها | محلي |
+| `FirebaseUsageMeter` | جداول SQLite `firebase_usage_*` | كل قياس أو علامة سيناريو | صفر Firebase | قياس محلي |
+
+### نتائج البحث عن واجهات Firestore
+
+- تم العثور على `WriteBatch` في مسار رفع Outbox ومسار ربط/إنشاء المستخدم.
+- تم العثور على `.snapshots()` في مستمعي إدارة المؤسسات/الأعضاء؛ تم ربطها بالقياس.
+- لم يظهر استخدام Firestore `runTransaction` في الجرد الحالي.
+- لم يظهر استدعاء Firestore `.delete()` مباشر في مسارات المزامنة التي تمت مراجعتها؛ الحذف المنطقي في Outbox يتحول إلى `batch.set` مع علامة `deleted`.
+- لا تحتسب `FirebaseAuth.signInWithEmailAndPassword` كقراءة Firestore.
+- استعلامات الصلاحيات والـREST fallback مشروطة؛ لا تجمع أعدادها على أنها تحدث في كل تسجيل دخول.
+
