@@ -39,6 +39,9 @@ class FirestoreSyncPull {
     'users': 'advanced_users',
     'audit_logs': 'advanced_audit',
     'daily_closings': 'daily_closings',
+    'fiscal_years': 'fiscal_years',
+    'fiscal_archives': 'fiscal_archives',
+    'opening_balances': 'opening_balances',
   };
 
   Future<FirestorePullResult> download(String tenantId) async {
@@ -72,6 +75,7 @@ class FirestoreSyncPull {
     final settingsSnapshot =
         await root.collection('settings').get(const GetOptions(source: Source.server));
     for (final document in settingsSnapshot.docs) {
+      hasData = true;
       if (document.id == 'app_control') continue;
       final data = document.data();
       if (data['deleted'] == true) continue;
