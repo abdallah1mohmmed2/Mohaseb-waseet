@@ -37,7 +37,11 @@ class _DashboardPageState extends State<DashboardPage> {
 
   List<Widget> get _pages => <Widget>[
         _HomeContent(
-            onOpenMenu: () => _scaffoldKey.currentState?.openEndDrawer()),
+          onOpenMenu: () => _scaffoldKey.currentState?.openEndDrawer(),
+          onOpenTab: (index) => setState(() => _index = index),
+          onOpenPage: (page) =>
+              Navigator.of(context).push(FuturePageRoute(page: page)),
+        ),
         SalesPage(),
         CustomersPage(),
         AccountMovementsPage(),
@@ -97,14 +101,6 @@ class _DashboardPageState extends State<DashboardPage> {
           ),
         ],
       ),
-      floatingActionButton: _index == 0
-          ? FloatingActionButton.extended(
-              heroTag: 'dashboard_quick_actions_fab',
-              onPressed: _showQuickActions,
-              icon: const Icon(Icons.bolt_rounded),
-              label: const Text('الوصول السريع'),
-            )
-          : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (value) => setState(() => _index = value),
@@ -140,71 +136,6 @@ class _DashboardPageState extends State<DashboardPage> {
             label: 'الإعدادات',
           ),
         ],
-      ),
-    );
-  }
-
-  Future<void> _showQuickActions() async {
-    final actions = buildDashboardQuickActions();
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheetContext) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'الوصول السريع',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
-            ),
-            const SizedBox(height: 12),
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(sheetContext).size.height * .62,
-              ),
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: actions.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 6),
-                itemBuilder: (context, index) {
-                  final action = actions[index];
-                  return Card(
-                    margin: EdgeInsets.zero,
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: Theme.of(context)
-                            .colorScheme
-                            .primaryContainer,
-                        child: Icon(
-                          action.icon,
-                          color: Theme.of(context)
-                              .colorScheme
-                              .onPrimaryContainer,
-                        ),
-                      ),
-                      title: Text(
-                        action.label,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded,
-                          size: 16),
-                      onTap: () {
-                        Navigator.of(sheetContext).pop();
-                        unawaited(openDashboardQuickAction(this.context, action));
-                      },
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -288,14 +219,276 @@ class _DashboardPageState extends State<DashboardPage> {
 }
 
 class _HomeContent extends StatefulWidget {
-  const _HomeContent({this.onOpenMenu});
+  const _HomeContent({
+    this.onOpenMenu,
+    this.onOpenTab,
+    this.onOpenPage,
+  });
   final VoidCallback? onOpenMenu;
+  final ValueChanged<int>? onOpenTab;
+  final ValueChanged<Widget>? onOpenPage;
   @override
   State<_HomeContent> createState() => _HomeContentState();
 }
 
 class _HomeContentState extends State<_HomeContent> {
   int _periodIndex = 0;
+  int _homeCardsPage = 0;
+  final PageController _homeCardsController = PageController();
+
+  @override
+  void dispose() {
+    _homeCardsController.dispose();
+    super.dispose();
+  }
+
+  void _openNavigationAction(DashboardNavigationAction action) {
+    final tabIndex = action.tabIndex;
+    if (tabIndex != null) {
+      widget.onOpenTab?.call(tabIndex);
+      return;
+    }
+    final page = action.page;
+    if (page != null) widget.onOpenPage?.call(page);
+  }
+
+  Widget _homeCardShell({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Widget child,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(26),
+        side: BorderSide(color: scheme.primary.withValues(alpha: .22)),
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: AlignmentDirectional.topStart,
+            end: AlignmentDirectional.bottomEnd,
+            colors: [
+              scheme.primary.withValues(alpha: .075),
+              scheme.surface,
+              scheme.secondary.withValues(alpha: .045),
+            ],
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Icon(icon, color: scheme.primary, size: 23),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w900)),
+              ),
+            ]),
+            const SizedBox(height: 4),
+            Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 10),
+            Expanded(child: child),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _navigationShortcutsCard() {
+    final actions = buildDashboardNavigationActions();
+    final scheme = Theme.of(context).colorScheme;
+    return _homeCardShell(
+      icon: Icons.bolt_rounded,
+      title: 'العمليات السريعة',
+      subtitle: 'افتح الشاشات الرئيسية مباشرة',
+      child: GridView.builder(
+        padding: EdgeInsets.zero,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: actions.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          crossAxisSpacing: 9,
+          mainAxisSpacing: 9,
+          childAspectRatio: 1.02,
+        ),
+        itemBuilder: (context, index) {
+          final action = actions[index];
+          return Material(
+            color: scheme.primary.withValues(alpha: .065),
+            borderRadius: BorderRadius.circular(17),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(17),
+              onTap: () => _openNavigationAction(action),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(17),
+                  border: Border.all(
+                      color: scheme.primary.withValues(alpha: .18)),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(action.icon, color: scheme.primary, size: 27),
+                    const SizedBox(height: 7),
+                    Text(
+                      action.label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 11, fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _importantReportsCard() {
+    final reports = buildDashboardReportShortcuts(
+      customerPlural: AppStore.instance.term('customerPlural'),
+    );
+    final scheme = Theme.of(context).colorScheme;
+    return _homeCardShell(
+      icon: Icons.assessment_outlined,
+      title: 'التقارير المهمة',
+      subtitle: 'التقارير الأكثر استخداماً',
+      child: Column(
+        children: [
+          for (final report in reports)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 7),
+                child: Material(
+                  color: scheme.primary.withValues(alpha: .055),
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => widget.onOpenPage?.call(
+                      ReportDetailPage(title: report.reportTitle),
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                            color: scheme.primary.withValues(alpha: .16)),
+                      ),
+                      child: Row(children: [
+                        Icon(report.icon, color: scheme.primary, size: 24),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(report.label,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800)),
+                        ),
+                        const Icon(Icons.chevron_left_rounded),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _homeCardsSection() {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(children: [
+      SizedBox(
+        height: 370,
+        child: PageView(
+          controller: _homeCardsController,
+          onPageChanged: (page) => setState(() => _homeCardsPage = page),
+          children: [
+            _navigationShortcutsCard(),
+            _importantReportsCard(),
+          ],
+        ),
+      ),
+      const SizedBox(height: 9),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          _homeCardPageIndicator(
+            label: 'العمليات السريعة',
+            selected: _homeCardsPage == 0,
+            color: scheme.primary,
+            onTap: () => _homeCardsController.animateToPage(
+              0,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+            ),
+          ),
+          const SizedBox(width: 9),
+          _homeCardPageIndicator(
+            label: 'التقارير المهمة',
+            selected: _homeCardsPage == 1,
+            color: scheme.primary,
+            onTap: () => _homeCardsController.animateToPage(
+              1,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 3),
+      Text(
+        'اسحب يميناً أو يساراً للتبديل بين الاختصارات والتقارير',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    ]);
+  }
+
+  Widget _homeCardPageIndicator({
+    required String label,
+    required bool selected,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      decoration: BoxDecoration(
+        color: selected ? color.withValues(alpha: .13) : Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: color.withValues(alpha: selected ? .65 : .2)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(
+              selected ? Icons.radio_button_checked : Icons.circle_outlined,
+              size: 12,
+              color: color,
+            ),
+            const SizedBox(width: 7),
+            Text(label,
+                style: const TextStyle(
+                    fontSize: 11, fontWeight: FontWeight.w800)),
+          ]),
+        ),
+      ),
+    );
+  }
 
   Future<void> _showNotifications() async {
     try {
@@ -532,22 +725,7 @@ class _HomeContentState extends State<_HomeContent> {
                               color: AppColors.red))
                     ]),
                 const SizedBox(height: 22),
-                Text('الوصول السريع',
-                    style: theme.textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w800)),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: buildDashboardQuickActions()
-                      .map((action) => _QuickAction(
-                            label: action.label,
-                            icon: action.icon,
-                            onTap: () =>
-                                openDashboardQuickAction(context, action),
-                          ))
-                      .toList(growable: false),
-                ),
+                _homeCardsSection(),
                 const SizedBox(height: 22),
                 Card(
                     child: Padding(
@@ -646,57 +824,6 @@ class _MetricCard extends StatelessWidget {
             ),
             Text(title, style: Theme.of(context).textTheme.bodySmall),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickAction extends StatelessWidget {
-  const _QuickAction({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return FuturePress(
-      onTap: onTap,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(18),
-          child: Ink(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [
-                scheme.primary.withValues(alpha: .12),
-                scheme.secondary.withValues(alpha: .08)
-              ]),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: scheme.primary.withValues(alpha: .16)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                        color: scheme.primary.withValues(alpha: .14),
-                        shape: BoxShape.circle),
-                    child: Icon(icon, color: scheme.primary, size: 20)),
-                const SizedBox(width: 9),
-                Text(label,
-                    style: const TextStyle(fontWeight: FontWeight.w800)),
-              ]),
-            ),
-          ),
         ),
       ),
     );
