@@ -416,3 +416,28 @@
 - استهلاك الأجهزة الأخرى أو الخدمات الخلفية.
 - لا توجد صلاحية Console أو Billing Export متاحة في جلسة التدقيق الحالية، لذلك لم تُسجل أرقام فوترة فعلية أو تكلفة نقدية. كما أن منطقة Firestore وخطة الفوترة والأسعار المطبقة لم تثبت من ملفات المستودع؛ لا يصح حساب دولار قبل توفيرها.
 
+
+## 23. نتيجة التحقق النهائي للنسخة الحالية
+
+### Commit الكود
+
+`b9c78ee240ca681fbf6f6ec55708b51909227b10`
+
+### أحدث Commit للفرع
+
+`6fffbd238d5df421b1431054ca618f20745d8b00`
+
+هذا commit وثائقي فقط فوق كود `b9c78ee`، وقد تم تشغيل CI عليه أيضاً.
+
+### GitHub Actions
+
+- Run 51 على commit الكود `b9c78ee`: **success** — Flutter Analyze، الاختبارات، APK build، ورفع Artifact.
+- Run 55 على أحدث commit `6fffbd2`: **success** — Flutter Analyze، الاختبارات، APK build، ورفع Artifact.
+- Artifact المعتمد لأحدث commit: `14844925147`.
+- رابط التشغيل: https://github.com/abdallah1mohmmed2/Mohaseb-waseet/actions/runs/45223869570
+- رابط تنزيل Artifact: https://github.com/abdallah1mohmmed2/Mohaseb-waseet/actions/runs/45223869570/artifacts/14844925147
+- SHA-256 لأرشيف Artifact: `b67a01cd11c0071d41552ea9770ce5a55d80e8ac0fe79e539229f97f89ecae06`.
+- انتهاء صلاحية Artifact: 30 نوفمبر 2026.
+
+**حالة البوابات البرمجية:** ناجحة على أحدث commit. لا يعني ذلك أن baseline الفعلي في Firebase Console أو اختبار جهازين قد اكتمل؛ هذه مراحل تشغيلية مستقلة ما زالت مطلوبة.
+
