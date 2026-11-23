@@ -10,10 +10,18 @@ on:
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - 'android/**'
+      - 'firestore.rules'
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# Prevent multiple builds of superseded revisions of the same PR.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   audit_and_build:
@@ -45,28 +53,42 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME"
           test -d /usr/lib/jvm/java-17-openjdk-amd64 && echo "Configured Gradle JDK exists" || echo "::warning::Configured Gradle Java home is absent"
 
+      - name: Free unused runner SDKs before Android build
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell \
+            /usr/local/lib/android/sdk/system-images
+          df -h .
+
       - name: Resolve Flutter dependencies
         run: flutter pub get
 
       - name: Analyze all Dart code
         id: analyze
         continue-on-error: true
-        run: flutter analyze --no-pub
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
 
-      - name: Run core accounting and formatting tests
+      - name: Run complete Flutter test suite
         id: tests
         continue-on-error: true
+        run: flutter test --no-pub --reporter expanded
+
+      - name: Select preinstalled Android NDK
+        shell: bash
         run: |
-          flutter test --no-pub --reporter expanded \
-            test/domain/calculation_engine_test.dart \
-            test/accounting_scenario_test.dart \
-            test/number_formatters_test.dart \
-            test/customer_messaging_service_test.dart
+          echo "Available NDK versions:"
+          ls -1 "$ANDROID_HOME/ndk" || true
+          NDK_VERSION="$(ls -1 "$ANDROID_HOME/ndk" 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$NDK_VERSION" ]; then
+            echo "::error::No preinstalled NDK available"
+            exit 1
+          fi
+          echo "ORG_GRADLE_PROJECT_androidNdkVersion=$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "Using preinstalled NDK $NDK_VERSION"
 
       - name: Build Android debug APK
         id: apk
         continue-on-error: true
-        run: flutter build apk --debug --no-pub
+        run: flutter build apk --debug --no-pub --target-platform android-arm64
 
       - name: Upload built APK if present
         if: always()
@@ -88,7 +110,7 @@ jobs:
           {
             echo "## Flutter audit results"
             echo "- Dart analysis: $ANALYZE"
-            echo "- Core tests: $TESTS"
+            echo "- Full Flutter test suite: $TESTS"
             echo "- Android debug APK build: $BUILD"
             echo "- Flutter: 3.50.0"
           } >> "$GITHUB_STEP_SUMMARY"

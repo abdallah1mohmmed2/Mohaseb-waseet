@@ -1,5 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/services.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:market_accounting/core/storage/sqlite_store.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,6 +15,43 @@ import 'package:market_accounting/core/reports/report_export_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // path_provider is a native plugin; the VM test runner needs a
+  // deterministic writable directory rather than an Android platform call.
+  final documentsDirectory =
+      Directory.systemTemp.createTempSync('mohaseb_accounting_tests_');
+  var testDatabaseCounter = 0;
+  setUp(() async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    await SqliteStore.instance.openPersistentDatabase(
+      '${documentsDirectory.path}/accounting_${testDatabaseCounter++}.sqlite',
+      reset: true,
+    );
+  });
+  tearDown(() async {
+    await SqliteStore.instance.close();
+  });
+
+  setUpAll(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async {
+        if (call.method == 'getApplicationDocumentsDirectory') {
+          return documentsDirectory.path;
+        }
+        return null;
+      },
+    );
+  });
+  tearDownAll(() async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'), null);
+    if (documentsDirectory.existsSync()) {
+      await documentsDirectory.delete(recursive: true);
+    }
+  });
 
   void reset(AppStore app, LedgerStore ledger, AdvancedStore advanced) {
     app.parties.clear();
@@ -313,8 +355,8 @@ void main() {
     expect(report.rows, hasLength(1));
     expect(report.rows.single[2], 'المفرش');
     expect(report.rows.single[4], contains('صندوق التقرير'));
-    expect(report.rows.single[5], '1250.00');
-    expect(report.totals.single.last, '1250.00');
+    expect(report.rows.single[5], '1250');
+    expect(report.totals.single.last, '1250');
 
     // Legacy compatibility: a ledger-only expense is reconstructed in the report.
     advanced.expenses.clear();
@@ -329,7 +371,7 @@ void main() {
         ReportExportService.buildReport(app, const ReportFilter())
             .firstWhere((item) => item.title == 'تقرير المصروفات فقط');
     expect(legacyReport.rows.single[0], 'LEGACY-EXP-1');
-    expect(legacyReport.totals.single.last, '800.00');
+    expect(legacyReport.totals.single.last, '800');
   });
 
   test('اختبار تكاملي: بيع ومصروف وضريبة وتسويات متعددة في يوم واحد', () async {
@@ -466,6 +508,104 @@ void main() {
     expect(ledger.isBalanced(returnRefs.single), isTrue);
     expect(sale.returnedQuantity, 2);
     expect(ledger.balanceFor(customer.id), closeTo(8240, 0.001));
+  });
+
+  test('إرجاع جزئي ثم إلغاء البيع يعكس المتبقي فقط دون مضاعفة', () async {
+    SharedPreferences.setMockInitialValues({});
+    final app = AppStore.instance;
+    final ledger = LedgerStore.instance;
+    final advanced = AdvancedStore.instance;
+    reset(app, ledger, advanced);
+    await app.addParty(
+        name: 'رعوي إرجاع وإلغاء', phone: '421', address: '', roles: {'seller'});
+    await app.addParty(
+        name: 'عميل إرجاع وإلغاء', phone: '422', address: '', roles: {'customer'});
+    final seller = app.sellers.single;
+    final customer = app.customers.single;
+    final sale = await app.addSale(
+      sellerId: seller.id,
+      customerId: customer.id,
+      quantity: 10,
+      unitPrice: 1000,
+      sellerFeeRate: 10,
+      customerFeeRateOverride: 3,
+      manualTaxRate: 0,
+    );
+
+    await app.returnSale(saleId: sale.id, quantity: 2);
+    expect(sale.returnedQuantity, 2);
+    await app.voidSale(sale.id);
+
+    expect(sale.voided, isTrue);
+    expect(sale.returnedQuantity, 10);
+    expect(ledger.balanceFor(customer.id), closeTo(0, 0.001));
+    expect(ledger.balanceFor(seller.id), closeTo(0, 0.001));
+    expect(ledger.balanceAudit().values.every((value) => value), isTrue);
+  });
+
+  test('إلغاء البيع يعيد المقبوضات والمسلمات إلى الصندوق الأصلي', () async {
+    SharedPreferences.setMockInitialValues({});
+    final app = AppStore.instance;
+    final ledger = LedgerStore.instance;
+    final advanced = AdvancedStore.instance;
+    reset(app, ledger, advanced);
+    app.cashBoxes.add(CashBox(
+        id: 'BOX-ORIGINAL-A', name: 'الصندوق الأول', openingBalance: 10000));
+    app.cashBoxes.add(CashBox(
+        id: 'BOX-ORIGINAL-B', name: 'الصندوق الثاني', openingBalance: 20000));
+    await app.addParty(
+        name: 'رعوي الصندوق', phone: '431', address: '', roles: {'seller'});
+    await app.addParty(
+        name: 'عميل الصندوق', phone: '432', address: '', roles: {'customer'});
+    final sale = await app.addSale(
+      sellerId: app.sellers.single.id,
+      customerId: app.customers.single.id,
+      quantity: 2,
+      unitPrice: 1000,
+      paid: 500,
+      deliveredToSeller: 300,
+      sellerFeeRate: 0,
+      customerFeeRateOverride: 0,
+      manualTaxRate: 0,
+      cashBoxId: 'BOX-ORIGINAL-B',
+    );
+    expect(app.cashBalance('BOX-ORIGINAL-A'), 10000);
+    expect(app.cashBalance('BOX-ORIGINAL-B'), 20200);
+
+    await app.voidSale(sale.id);
+
+    expect(app.cashBalance('BOX-ORIGINAL-A'), 10000);
+    expect(app.cashBalance('BOX-ORIGINAL-B'), 20000);
+    expect(ledger.balanceFor(sale.customerId), closeTo(0, 0.001));
+    expect(ledger.balanceFor(sale.sellerId), closeTo(0, 0.001));
+    expect(ledger.balanceAudit().values.every((value) => value), isTrue);
+  });
+
+  test('إنشاء مئات أسطر الدفتر يولد معرفات فريدة', () async {
+    SharedPreferences.setMockInitialValues({});
+    final app = AppStore.instance;
+    final ledger = LedgerStore.instance;
+    final advanced = AdvancedStore.instance;
+    reset(app, ledger, advanced);
+    final lines = <LedgerLine>[];
+    for (var index = 0; index < 250; index++) {
+      lines.add(LedgerLine(
+        accountId: 'test-debit-$index',
+        accountType: 'test',
+        description: 'سطر مدين $index',
+        debit: 1,
+      ));
+      lines.add(LedgerLine(
+        accountId: 'test-credit-$index',
+        accountType: 'test',
+        description: 'سطر دائن $index',
+        credit: 1,
+      ));
+    }
+    await ledger.recordJournal(reference: 'UUID-STRESS', lines: lines);
+    final ids = ledger.entries.map((entry) => entry.id).toSet();
+    expect(ids, hasLength(500));
+    expect(ledger.isBalanced('UUID-STRESS'), isTrue);
   });
 
   test('حذف المصروف يحذف حركة الصندوق والقيد معًا', () async {

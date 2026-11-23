@@ -17,7 +17,10 @@ plugins {
 android {
     namespace = "com.marketaccounting.market_accounting"
     compileSdk = 36
-    ndkVersion = flutter.ndkVersion
+    // CI may supply an installed NDK to avoid a large SDK download.
+    // Normal developer builds still use the Flutter-recommended version.
+    ndkVersion = providers.gradleProperty("androidNdkVersion").orNull
+        ?: flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

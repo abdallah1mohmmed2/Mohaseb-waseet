@@ -30,9 +30,18 @@ class FirestoreSyncPull {
     'daily_taxes': 'daily_taxes',
     'cash_boxes': 'cash_boxes',
     'cash_movements': 'cash_movements',
-    'account_movements': 'account_movements',
+    'account_movements': 'movements',
     'seller_settlements': 'seller_settlements',
     'ledger_entries': 'ledger_entries',
+    'expense_accounts': 'advanced_expense_accounts',
+    'expenses': 'advanced_expenses',
+    'settlements': 'advanced_settlements',
+    'users': 'advanced_users',
+    'audit_logs': 'advanced_audit',
+    'daily_closings': 'daily_closings',
+    'fiscal_years': 'fiscal_years',
+    'fiscal_archives': 'fiscal_archives',
+    'opening_balances': 'opening_balances',
   };
 
   Future<FirestorePullResult> download(String tenantId) async {
@@ -44,9 +53,12 @@ class FirestoreSyncPull {
     var hasData = false;
 
     for (final entry in _collections.entries) {
-      final snapshot = await root.collection(entry.key).get();
+      final snapshot = await root.collection(entry.key).get(const GetOptions(source: Source.server));
       final rows = <Map<String, dynamic>>[];
       for (final doc in snapshot.docs) {
+        // Deletion tombstones still prove that the remote tenant is not a
+        // brand-new empty tenant; do not resurrect deleted local records.
+        hasData = true;
         final data = Map<String, dynamic>.from(doc.data());
         if (data['deleted'] == true) continue;
         data.remove('_sync');
@@ -58,10 +70,20 @@ class FirestoreSyncPull {
       result[entry.value] = _encodeRows(rows);
     }
 
-    // إعدادات الجهاز محلية، وapp_control له قاعدة قراءة مستقلة ومقصود أن
-    // يبقى محميًا. لذلك لا نقرأ مجموعة settings ضمن المزامنة الأولية؛ يتم
-    // فحص app_control منفصلًا قبل الدخول إلى المؤسسة.
-    result['app_settings'] = _encodeRows(const <Map<String, dynamic>>[]);
+    // إعدادات المؤسسة تُخزن كمستند مستقل لكل مفتاح في settings.
+    // لا ننزل app_control هنا لأنه يُقرأ ويُتحقق منه في مسار الدخول المحمي.
+    final settingsSnapshot =
+        await root.collection('settings').get(const GetOptions(source: Source.server));
+    for (final document in settingsSnapshot.docs) {
+      hasData = true;
+      if (document.id == 'app_control') continue;
+      final data = document.data();
+      if (data['deleted'] == true) continue;
+      final value = data['value'];
+      if (value == null) continue;
+      result[document.id] =
+          value is String ? value : jsonEncode(_jsonSafe(value));
+    }
 
     return FirestorePullResult(documents: result, hasData: hasData);
   }

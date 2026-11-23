@@ -12,6 +12,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/future_animations.dart';
 import '../../../core/utils/number_formatters.dart';
 import '../../../core/sync/tenant_access_service.dart';
+import '../../../core/sync/sync_runtime.dart';
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
@@ -40,18 +41,52 @@ class _DashboardPageState extends State<DashboardPage> {
       key: _scaffoldKey,
       endDrawerEnableOpenDragGesture: true,
       endDrawer: _buildDrawer(context),
-      body: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 360),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
+      body: Column(
+        children: [
+          if (SyncRuntime.instance.syncPausedReason != null)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.cloud_off_outlined,
+                      color: Theme.of(context).colorScheme.onErrorContainer),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      SyncRuntime.instance.syncPausedReason!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 360),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
                   position: Tween<Offset>(
-                          begin: const Offset(.04, 0), end: Offset.zero)
-                      .animate(animation),
-                  child: child)),
-          child: KeyedSubtree(key: ValueKey(_index), child: _pages[_index])),
+                    begin: const Offset(.04, 0),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              ),
+              child: KeyedSubtree(
+                  key: ValueKey(_index), child: _pages[_index]),
+            ),
+          ),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (value) => setState(() => _index = value),

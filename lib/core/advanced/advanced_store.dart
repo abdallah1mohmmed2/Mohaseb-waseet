@@ -12,7 +12,9 @@ import '../storage/sqlite_preferences.dart';
 import 'advanced_repository.dart';
 import '../storage/sqlite_store.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:uuid/uuid.dart';
 import '../reports/report_cache.dart';
+import '../sync/sync_hooks.dart';
 
 class AppUserRecord {
   AppUserRecord(
@@ -698,12 +700,12 @@ class AdvancedStore extends ChangeNotifier {
     await _commit();
   }
 
-  String _id(String prefix) =>
-      '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+  String _id(String prefix) => '$prefix-${const Uuid().v4()}';
   Future<void> _commit() async {
     ReportCacheRevision.invalidate();
     await _save();
     await AppStore.instance.persistDataOnly();
+    await SyncHooks.notifyCommit();
     notifyListeners();
     LedgerStore.instance.notifyListeners();
     AppUpdateHub.instance.emit();

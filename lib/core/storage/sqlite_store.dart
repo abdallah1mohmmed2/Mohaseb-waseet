@@ -63,12 +63,12 @@ class SqliteStore {
             await _migrateDocumentsToRelational(tx);
           }
           if (oldVersion < 3) {
-            await tx.execute(
-                "ALTER TABLE sales ADD COLUMN product_type TEXT NOT NULL DEFAULT 'غير محدد'");
+            await _addSalesColumnIfMissing(tx, 'product_type',
+                "product_type TEXT NOT NULL DEFAULT 'غير محدد'");
           }
           if (oldVersion < 4) {
-            await tx.execute(
-                "ALTER TABLE sales ADD COLUMN product_subtype TEXT NOT NULL DEFAULT 'غير محدد'");
+            await _addSalesColumnIfMissing(tx, 'product_subtype',
+                "product_subtype TEXT NOT NULL DEFAULT 'غير محدد'");
           }
           if (oldVersion < 5) {
             await tx.execute(
@@ -96,6 +96,60 @@ class SqliteStore {
       await settings.setString('active_fiscal_database', p.basename(path));
     }
     return _db!;
+  }
+
+  /// Upgrade legacy schemas safely, including v1 databases for which the
+  /// v2 migration already created the newest sales table.
+  Future<void> _addSalesColumnIfMissing(
+      DatabaseExecutor tx, String column, String definition) async {
+    final columns = await tx.rawQuery('PRAGMA table_info(sales)');
+    if (columns.any((row) => row['name'] == column)) return;
+    await tx.execute('ALTER TABLE sales ADD COLUMN $definition');
+  }
+
+  /// These tables are the operational source of truth. A cloud bootstrap is
+  /// allowed only on an entirely unused database, never over offline work.
+  static const _protectedTables = <String>[
+    'parties', 'party_roles', 'cash_boxes', 'sales', 'inventory', 'payments',
+    'daily_taxes', 'account_movements', 'cash_movements',
+    'seller_settlements', 'ledger_entries', 'expense_accounts', 'expenses',
+    'settlements', 'users', 'audit_logs', 'sync_queue', 'daily_closings',
+    'app_settings', 'opening_balances', 'fiscal_years', 'fiscal_archives', 'sync_outbox',
+  ];
+
+  Future<bool> hasProtectedLocalData() async {
+    final db = await database;
+    return _hasProtectedLocalData(db);
+  }
+
+  Future<bool> _hasProtectedLocalData(DatabaseExecutor db) async {
+    final documents = await db.rawQuery(
+        "SELECT 1 FROM documents WHERE key NOT LIKE '_meta.%' LIMIT 1");
+    if (documents.isNotEmpty) return true;
+    for (final table in _protectedTables) {
+      if ((await db.rawQuery('SELECT 1 FROM $table LIMIT 1')).isNotEmpty) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// An existing relational database must never be reconstructed from
+  /// potentially stale compatibility JSON at every launch or tenant change.
+  Future<bool> needsLegacyRelationalMigration() async {
+    final db = await database;
+    final documents = await db.rawQuery(
+      "SELECT 1 FROM documents WHERE key IN ('parties', 'sales', "
+      "'payments', 'cash_boxes', 'ledger_entries', 'advanced_expenses') LIMIT 1",
+    );
+    if (documents.isEmpty) return false;
+    for (final table in _protectedTables) {
+      if (table == 'app_settings' || table == 'sync_outbox') continue;
+      if ((await db.rawQuery('SELECT 1 FROM $table LIMIT 1')).isNotEmpty) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Future<void> _createDocumentsTable(DatabaseExecutor db) async {
@@ -345,7 +399,7 @@ class SqliteStore {
       }
     }
     var completedLists = 0;
-    const totalLists = 19;
+    const totalLists = 21;
     Future<void> insertList(
         String key, Future<void> Function(Map<String, dynamic>) insert) async {
       final rows = _list(docs[key], key);
@@ -402,6 +456,55 @@ class SqliteStore {
             },
             conflictAlgorithm: ConflictAlgorithm.ignore));
     await insertList(
+        'fiscal_years',
+        (r) async => db.insert(
+            'fiscal_years',
+            {
+              'year': _number(r['year']).toInt(),
+              'starts_at': _text(r, 'startsAt'),
+              'ends_at': _text(r, 'endsAt'),
+              'status': _text(r, 'status', 'open'),
+              'archive_drive_file_id': _text(r, 'archiveDriveFileId'),
+              'archive_sha256': _text(r, 'archiveSha256'),
+              'closed_at': r['closedAt'],
+              'closed_by': r['closedBy'],
+              'created_at': _text(r, 'createdAt'),
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace));
+    await insertList(
+        'fiscal_archives',
+        (r) async => db.insert(
+            'fiscal_archives',
+            {
+              'id': _text(r, 'id'),
+              'fiscal_year': _number(r['fiscalYear']).toInt(),
+              'drive_file_id': _text(r, 'driveFileId'),
+              'local_path': _text(r, 'localPath'),
+              'sha256': _text(r, 'sha256'),
+              'record_count': _number(r['recordCount']).toInt(),
+              'created_at': _text(r, 'createdAt'),
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace));
+    await insertList(
+        'opening_balances',
+        (r) async => db.insert(
+            'opening_balances',
+            {
+              'id': _text(r, 'id'),
+              'fiscal_year': _number(r['fiscalYear']).toInt(),
+              'account_id': _text(r, 'accountId'),
+              'account_type': _text(r, 'accountType'),
+              'party_id': _text(r, 'partyId'),
+              'cash_box_id': _text(r, 'cashBoxId'),
+              'inventory_item_id': _text(r, 'inventoryItemId'),
+              'debit': _number(r['debit']),
+              'credit': _number(r['credit']),
+              'balance': _number(r['balance']),
+              'source_year': _number(r['sourceYear']).toInt(),
+              'created_at': _text(r, 'createdAt'),
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace));
+    await insertList(
         'sales',
         (r) async => db.insert(
             'sales',
@@ -426,18 +529,6 @@ class SqliteStore {
               'delivered_to_seller': _number(r['deliveredToSeller']),
               'returned_quantity': _number(r['returnedQuantity']),
               'voided': _bool(r['voided']) == 1 && r['voided'] == true ? 1 : 0,
-              'created_at': _text(r, 'createdAt')
-            },
-            conflictAlgorithm: ConflictAlgorithm.ignore));
-    await insertList(
-        'inventory',
-        (r) async => db.insert(
-            'inventory',
-            {
-              'id': _text(r, 'id'),
-              'seller_id': _text(r, 'sellerId'),
-              'quantity': _number(r['quantity']),
-              'note': _text(r, 'note'),
               'created_at': _text(r, 'createdAt')
             },
             conflictAlgorithm: ConflictAlgorithm.ignore));
@@ -774,6 +865,32 @@ class SqliteStore {
               'createdAt': r['created_at'],
             });
     await put(
+        'fiscal_years',
+        'fiscal_years',
+        (r) => {
+              'year': r['year'],
+              'startsAt': r['starts_at'],
+              'endsAt': r['ends_at'],
+              'status': r['status'],
+              'archiveDriveFileId': r['archive_drive_file_id'],
+              'archiveSha256': r['archive_sha256'],
+              'closedAt': r['closed_at'],
+              'closedBy': r['closed_by'],
+              'createdAt': r['created_at'],
+            });
+    await put(
+        'fiscal_archives',
+        'fiscal_archives',
+        (r) => {
+              'id': r['id'],
+              'fiscalYear': r['fiscal_year'],
+              'driveFileId': r['drive_file_id'],
+              'localPath': '',
+              'sha256': r['sha256'],
+              'recordCount': r['record_count'],
+              'createdAt': r['created_at'],
+            });
+    await put(
         'sales',
         'sales',
         (r) => {
@@ -979,21 +1096,43 @@ class SqliteStore {
   Future<void> importDocuments(Map<String, String> documents,
       {void Function(double progress, String message)? onProgress}) async {
     await transaction((tx) async {
-      for (final entry in documents.entries) {
-        await write(entry.key, entry.value, executor: tx);
-      }
-      await _createRelationalSchema(tx);
-      await _clearRelationalTables(tx);
-      onProgress?.call(0.10, 'ترحيل البيانات إلى الجداول العلائقية');
-      await _migrateDocumentsToRelational(
-        tx,
-        sourceDocuments: documents,
-        onProgress: (value, message) {
-          onProgress?.call(0.10 + value * 0.85, message);
-        },
-      );
-      onProgress?.call(0.98, 'إكمال المعاملة المحاسبية');
+      await _importDocumentsInto(tx, documents, onProgress: onProgress);
     });
+  }
+
+  /// Only for the initial download to an UNUSED tenant database. The guard
+  /// and import happen in the SAME SQLite transaction to prevent data loss.
+  Future<void> importCloudBootstrapDocuments(
+      Map<String, String> documents) async {
+    await transaction((tx) async {
+      if (await _hasProtectedLocalData(tx)) {
+        throw StateError(
+            'تم إيقاف الاستيراد السحابي: توجد بيانات محلية يجب حفظها '
+            'ومطابقتها قبل الدمج. لم تُحذف أي سجلات.');
+      }
+      await _importDocumentsInto(tx, documents);
+    });
+  }
+
+  Future<void> _importDocumentsInto(
+    DatabaseExecutor tx,
+    Map<String, String> documents, {
+    void Function(double progress, String message)? onProgress,
+  }) async {
+    for (final entry in documents.entries) {
+      await write(entry.key, entry.value, executor: tx);
+    }
+    await _createRelationalSchema(tx);
+    await _clearRelationalTables(tx);
+    onProgress?.call(0.10, 'ترحيل البيانات إلى الجداول العلائقية');
+    await _migrateDocumentsToRelational(
+      tx,
+      sourceDocuments: documents,
+      onProgress: (value, message) {
+        onProgress?.call(0.10 + value * 0.85, message);
+      },
+    );
+    onProgress?.call(0.98, 'إكمال المعاملة المحاسبية');
   }
 
   Future<void> _clearRelationalTables(DatabaseExecutor tx) async {
@@ -1016,6 +1155,9 @@ class SqliteStore {
       'audit_logs',
       'sync_queue',
       'daily_closings',
+      'opening_balances',
+      'fiscal_archives',
+      'fiscal_years',
       'app_settings',
     ]) {
       await tx.delete(table);
