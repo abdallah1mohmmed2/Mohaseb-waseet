@@ -117,6 +117,11 @@ class SqliteStore {
     'app_settings', 'opening_balances', 'fiscal_years', 'fiscal_archives', 'sync_outbox',
   ];
 
+  Future<bool> hasProtectedLocalData() async {
+    final db = await database;
+    return _hasProtectedLocalData(db);
+  }
+
   Future<bool> _hasProtectedLocalData(DatabaseExecutor db) async {
     final documents = await db.rawQuery(
         "SELECT 1 FROM documents WHERE key NOT LIKE '_meta.%' LIMIT 1");
