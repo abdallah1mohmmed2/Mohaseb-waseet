@@ -1060,7 +1060,10 @@ class ReportExportService {
             'الإجمالي الكلي',
             formatWholeDown(seller ? owedToTotal : owedByTotal),
             formatWholeDown(seller ? owedByTotal : owedToTotal),
-            formatBalanceWithDirection(balance),
+            formatBalanceWithDirection(
+               balance,
+               positiveLabel: seller ? 'له' : 'عليه',
+               negativeLabel: seller ? 'عليه' : 'له'),
           ],
         ],
       );
