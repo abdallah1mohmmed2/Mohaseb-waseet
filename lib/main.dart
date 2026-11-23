@@ -7,6 +7,7 @@ import 'core/ledger/ledger_store.dart';
 import 'core/store/app_store.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/session_pages.dart';
+import 'core/widgets/global_quick_access_overlay.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -89,7 +90,9 @@ class _MarketAccountingAppState extends State<MarketAccountingApp> {
       ],
       builder: (context, child) => Directionality(
         textDirection: TextDirection.rtl,
-        child: child ?? const SizedBox.shrink(),
+        child: GlobalQuickAccessOverlay(
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
       home: AppStoreScope(
         store: widget.store,
