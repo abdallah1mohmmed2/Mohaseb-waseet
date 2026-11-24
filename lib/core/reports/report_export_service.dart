@@ -306,7 +306,7 @@ class ReportExportService {
                         alignment: pw.Alignment.center,
                         decoration: pw.BoxDecoration(
                           shape: pw.BoxShape.circle,
-                          border: pw.Border.all(color: PdfColors.grey600, width: 1.2),
+                          border: pw.Border.all(color: palette.accent, width: 1.2),
                         ),
                         child: pw.Text(
                           'الشعار',
@@ -341,8 +341,6 @@ class ReportExportService {
   /// بطاقات الملخص الرسمية: ثلاث بطاقات في كل صف، وتستند حصراً إلى بيانات التقرير.
   static pw.Widget officialSummaryCards(
     ReportTable report,
-    PdfTemplatePalette palette,
-    pw.Font regular,
     pw.Font bold,
   ) {
     final summary = financialSummary(report);
@@ -372,7 +370,6 @@ class ReportExportService {
                       offset + index + 1,
                       chunk[index].blue,
                       chunk[index].large,
-                      regular,
                       bold,
                     ),
             ),
@@ -389,7 +386,6 @@ class ReportExportService {
     int number,
     bool blue,
     bool large,
-    pw.Font regular,
     pw.Font bold,
   ) {
     final background = blue
@@ -630,7 +626,7 @@ class ReportExportService {
   static Iterable<pw.Widget> reportSectionWidgets(ReportTable report,
       PdfTemplatePalette palette, pw.Font regular, pw.Font bold) {
     final widgets = <pw.Widget>[
-      officialSummaryCards(report, palette, regular, bold),
+      officialSummaryCards(report, bold),
       pw.SizedBox(height: 8),
       ...chunkedPdfTables(report, palette, regular, bold),
     ];
