@@ -127,7 +127,7 @@ class OptimizedReportExportService {
                   headerStyle: pw.TextStyle(
                     font: resources.bold,
                     fontSize: 7.4,
-                    color: PdfColors.white,
+                    color: PdfColors.black,
                   ),
                   headerDecoration: pw.BoxDecoration(color: palette.primary),
                   rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
@@ -150,7 +150,7 @@ class OptimizedReportExportService {
                     data.toString(),
                     rowNum == 0 ? resources.bold : resources.regular,
                     fontSize: rowNum == 0 ? 7.4 : 7.2,
-                    color: rowNum == 0 ? PdfColors.white : PdfColors.black,
+                    color: PdfColors.black,
                   ),
                 ),
               ),
