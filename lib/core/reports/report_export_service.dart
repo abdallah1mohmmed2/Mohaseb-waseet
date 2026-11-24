@@ -507,7 +507,7 @@ class ReportExportService {
     );
   }
 
-  static const int _generalRowsPerTable = 250;
+  static const int _generalRowsPerTable = 15;
   static const int _generalMaxPages = 4000;
 
   static pw.Widget pdfTable(ReportTable report, PdfTemplatePalette palette,
@@ -1439,37 +1439,35 @@ class ReportExportService {
     final latin = resources.latin;
     final document = pw.Document();
     final reportsForPdf = safeForUi ? _safeGeneralReports(reports) : reports;
+    final palette = ReportExportService.palette(store);
     document.addPage(pw.MultiPage(
-        maxPages: _generalMaxPages,
-        pageFormat: PdfPageFormat.a4.landscape,
-        theme: pw.ThemeData.withFont(
-            base: regular, bold: bold, fontFallback: [latin]),
-        build: (_) => [
-              pw.Directionality(
-                  textDirection: pw.TextDirection.rtl,
-                  child: pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                      children: [
-                        ReportExportService.pdfHeader('التقرير العام',
-                            ReportExportService.palette(store), bold, store),
-                        pw.SizedBox(height: 12),
-                        ...reportsForPdf.map((report) => pw.Column(
-                                crossAxisAlignment:
-                                    pw.CrossAxisAlignment.stretch,
-                                children: [
-                                  pw.Text(report.title,
-                                      style: pw.TextStyle(
-                                          font: bold, fontSize: 12)),
-                                  pw.SizedBox(height: 4),
-                                  ...ReportExportService.reportSectionWidgets(
-                                      report,
-                                      ReportExportService.palette(store),
-                                      regular,
-                                      bold),
-                                  pw.SizedBox(height: 14),
-                                ])),
-                      ])),
-            ]));
+      maxPages: _generalMaxPages,
+      pageFormat: PdfPageFormat.a4.landscape,
+      theme: pw.ThemeData.withFont(
+          base: regular, bold: bold, fontFallback: [latin]),
+      // Keep each section as a direct MultiPage child. A single wrapping
+      // Column makes the whole report unbreakable and triggers
+      // TooManyPagesException when the report spans multiple pages.
+      build: (_) => [
+        pw.Directionality(
+          textDirection: pw.TextDirection.rtl,
+          child: ReportExportService.pdfHeader(
+              'التقرير العام', palette, bold, store),
+        ),
+        pw.SizedBox(height: 12),
+        for (final report in reportsForPdf) ...[
+          pw.Directionality(
+            textDirection: pw.TextDirection.rtl,
+            child: pw.Text(report.title,
+                style: pw.TextStyle(font: bold, fontSize: 12)),
+          ),
+          pw.SizedBox(height: 4),
+          ...ReportExportService.reportSectionWidgets(
+              report, palette, regular, bold),
+          pw.SizedBox(height: 14),
+        ],
+      ],
+    ));
     return document.save();
   }
 
