@@ -396,7 +396,7 @@ class ReportExportService {
         : const PdfColor.fromInt(0xFF8C8C8C);
     return pw.Stack(children: [
       pw.Container(
-        height: large ? 76 : 60,
+        height: large ? 76.0 : 60.0,
         margin: const pw.EdgeInsets.only(top: 5),
         padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
         decoration: pw.BoxDecoration(
