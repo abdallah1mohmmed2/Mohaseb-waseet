@@ -27,6 +27,14 @@ android {
     ndkVersion = providers.gradleProperty("androidNdkVersion").orNull
         ?: flutter.ndkVersion
 
+    lint {
+        // AGP/Lint crashes inside CommentDetector while analyzing the transitive
+        // google_sign_in_android plugin (JavaDocParser NoSuchMethodError).
+        // Keep normal lint tasks available; skip only fatal lint analysis wired
+        // into release assembly until the upstream toolchain incompatibility is fixed.
+        checkReleaseBuilds = false
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -40,7 +48,7 @@ android {
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
+        // is added automatically by Flutter. (https://flutter.dev/to/review-gradle-config).
         // You can force using the value of versionCode by specifying the following flag during build:
         // -P force-version-code-ignoring-abi=true
         versionCode = flutter.versionCode
