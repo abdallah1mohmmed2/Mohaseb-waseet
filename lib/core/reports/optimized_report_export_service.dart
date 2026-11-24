@@ -19,7 +19,6 @@ class OptimizedReportExportService {
   static final OptimizedReportExportService instance =
       OptimizedReportExportService._();
 
-  static const int _rowsPerTable = 250;
   static Future<_PdfResources>? _resourcesFuture;
 
   static void clearCache() {
@@ -79,9 +78,6 @@ class OptimizedReportExportService {
       title: reportTitle,
       author: store.companyName,
     );
-    final rowGroups = _chunks(report.rows, _rowsPerTable);
-    final groups =
-        rowGroups.isEmpty ? <List<List<String>>>[const []] : rowGroups;
 
     document.addPage(
       pw.MultiPage(
