@@ -240,7 +240,7 @@ class UnifiedPdfService {
         minAmount: request.filter.minAmount,
         maxAmount: request.filter.maxAmount,
         showReferences: request.store.showReportReferences,
-        template: request.store.pdfTemplate,
+        template: '${request.store.pdfTemplate}:${ReportExportService.officialTemplateCacheKey}',
       ).value;
 
   static int _reportFingerprint(ReportTable? report) {
