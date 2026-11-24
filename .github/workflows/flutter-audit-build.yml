@@ -1,4 +1,4 @@
-name: Flutter code audit and Android debug build
+name: Flutter code audit and Android release package
 
 on:
   push:
@@ -99,12 +99,49 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Build Android release APK
+        id: release
+        continue-on-error: true
+        run: flutter build apk --release --no-pub --target-platform android-arm64
+
+      - name: Package release APK as ZIP
+        if: steps.release.outcome == 'success'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/Mohaseb-Waseet-Release.apk
+          cat > dist/README.txt <<'EOF'
+          محاسب وسيط - نسخة Android Release تجريبية
+          
+          التثبيت:
+          1. فك ضغط ملف ZIP.
+          2. افتح Mohaseb-Waseet-Release.apk على هاتف Android.
+          3. اسمح بالتثبيت من هذا المصدر عند طلب Android ذلك.
+          
+          ملاحظة التوقيع:
+          هذه نسخة اختبار CI موقعة بمفتاح Android Debug لعدم إعداد مفتاح Release خاص.
+          لا تستخدمها كتوزيعة إنتاجية نهائية. لإصدار إنتاجي، أضف keystore خاصاً
+          وبياناته في android/key.properties (ولا ترفع المفتاح أو كلمات مروره إلى Git).
+          EOF
+          (cd dist && zip -9 Mohaseb-Waseet-Release.zip Mohaseb-Waseet-Release.apk README.txt)
+          test -s dist/Mohaseb-Waseet-Release.zip
+
+      - name: Upload compressed release package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mohaseb-Waseet-Android-Release-ZIP
+          path: dist/Mohaseb-Waseet-Release.zip
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Report diagnostic results
         if: always()
         env:
           ANALYZE: ${{ steps.analyze.outcome }}
           TESTS: ${{ steps.tests.outcome }}
           BUILD: ${{ steps.apk.outcome }}
+          RELEASE: ${{ steps.release.outcome }}
         shell: bash
         run: |
           {
@@ -112,6 +149,8 @@ jobs:
             echo "- Dart analysis: $ANALYZE"
             echo "- Full Flutter test suite: $TESTS"
             echo "- Android debug APK build: $BUILD"
+            echo "- Android release APK build: $RELEASE"
+            echo "- Release ZIP: dist/Mohaseb-Waseet-Release.zip"
             echo "- Flutter: 3.50.0"
           } >> "$GITHUB_STEP_SUMMARY"
-          test "$ANALYZE" = success && test "$TESTS" = success && test "$BUILD" = success
+          test "$ANALYZE" = success && test "$TESTS" = success && test "$BUILD" = success && test "$RELEASE" = success
