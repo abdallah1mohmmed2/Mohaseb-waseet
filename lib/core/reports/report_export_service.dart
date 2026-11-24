@@ -224,7 +224,7 @@ class ReportExportService {
   static PdfTemplatePalette palette(AppStore store) =>
       const PdfTemplatePalette(
         primary: PdfColor.fromInt(0xFFC5D5E4),
-        secondary: PdfColor.fromInt(0xFFF5F5F5),
+        secondary: PdfColor.fromInt(0xFFE5E6E8),
         accent: PdfColor.fromInt(0xFF6B9AC4),
         name: 'Official Blue',
       );
@@ -332,7 +332,7 @@ class ReportExportService {
                 pw.Text(
                   'تقرير رسمي',
                   style: pw.TextStyle(
-                      font: bold, fontSize: 8, color: palette.primary),
+                      font: bold, fontSize: 8, color: PdfColors.black),
                 ),
               ],
             ),
