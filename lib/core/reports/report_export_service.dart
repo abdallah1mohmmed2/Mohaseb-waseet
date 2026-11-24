@@ -1579,59 +1579,25 @@ class ReportExportService {
           ),
         ),
         pw.SizedBox(height: 10),
-        pw.Row(children: [
-          _reportMetric(
-              'السجلات', rows.length.toString(), regular, bold, palette.primary,
-              palette: palette),
-          _reportMetric(
-              'الإجماليات الرقمية',
-              numericTotals.isEmpty ? '0' : numericTotals.last,
-              regular,
-              bold,
-              palette.accent,
-              palette: palette),
-          _reportMetric('الأعمدة', report.headers.length.toString(), regular,
-              bold, palette.primary,
-              palette: palette),
-        ]),
-        pw.SizedBox(height: 12),
-        if (unifiedSummary != null) ...[
-          financialSummaryTable(unifiedSummary,
-              ReportExportService.palette(store), regular, bold),
-          pw.SizedBox(height: 10),
-        ],
         if (data.isEmpty)
           pw.Container(
-              padding: const pw.EdgeInsets.all(20),
-              decoration: pw.BoxDecoration(
-                  color: palette.secondary,
-                  border: pw.Border.all(color: palette.primary, width: .55)),
-              child: pw.Text('لا توجد بيانات مطابقة للفترة أو الفلاتر الحالية',
-                  textAlign: pw.TextAlign.center,
-                  style: pw.TextStyle(
-                      font: bold, fontSize: 10, color: palette.primary)))
-        else
-          pw.Directionality(
-            textDirection: pw.TextDirection.rtl,
-            child: pw.TableHelper.fromTextArray(
-              headers: report.headers,
-              data: data,
-              border: pw.TableBorder.all(color: palette.primary, width: .45),
-              headerDecoration: pw.BoxDecoration(color: palette.primary),
-              oddRowDecoration: pw.BoxDecoration(color: palette.secondary),
-              rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
-              headerStyle: pw.TextStyle(
-                  font: bold, fontSize: 8.1, color: PdfColors.black),
-              cellStyle: pw.TextStyle(font: regular, fontSize: 7.4),
-              cellAlignment: pw.Alignment.centerRight,
-              cellPadding:
-                  const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 5.5),
-              cellBuilder: (index, data, rowNum) => _directionalCell(
-                  data.toString(), rowNum == 0 ? bold : regular,
-                  fontSize: rowNum == 0 ? 8.1 : 7.4,
-                  color: PdfColors.black),
+            padding: const pw.EdgeInsets.all(20),
+            decoration: pw.BoxDecoration(
+              color: palette.secondary,
+              border: pw.Border.all(color: PdfColors.black, width: .8),
             ),
-          ),
+            child: pw.Text(
+              'لا توجد بيانات مطابقة للفترة أو الفلاتر الحالية',
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(font: bold, fontSize: 10),
+            ),
+          )
+        else ...ReportExportService.reportSectionWidgets(
+          report,
+          palette,
+          regular,
+          bold,
+        ),
       ],
     ));
     return document.save();
