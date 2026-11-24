@@ -2327,10 +2327,10 @@ String _saleReportDescription(AppStore store, SaleRecord sale,
 }
 
 class PartyStatementExportService {
-  static const PdfColor _referenceRed = PdfColor(0.82, 0.04, 0.04);
-  static const PdfColor _referenceBlue = PdfColor(0.02, 0.08, 0.52);
-  static const PdfColor _referenceGrey = PdfColor(0.85, 0.86, 0.89);
-  static const PdfColor _referenceBorder = PdfColor(0.05, 0.05, 0.05);
+  static const PdfColor _referenceRed = PdfColor.fromInt(0xFF315B7D);
+  static const PdfColor _referenceBlue = PdfColor.fromInt(0xFF315B7D);
+  static const PdfColor _referenceGrey = PdfColor.fromInt(0xFFEAF0F5);
+  static const PdfColor _referenceBorder = PdfColor.fromInt(0xFF6B9AC4);
   static const double _referenceBorderWidth = 0.65;
   static const double _referenceCardGap = 12;
 
@@ -2879,6 +2879,9 @@ class PartyStatementExportService {
         theme: pw.ThemeData.withFont(
             base: regular, bold: bold, fontFallback: [latin]),
         build: (_) => [
+              ReportExportService.pdfHeader(
+                  'كشوف حسابات الأطراف', ReportExportService.palette(store), bold, store),
+              pw.SizedBox(height: 10),
               for (final id in ids) ...[
                 buildCard(id),
                 pw.SizedBox(height: _referenceCardGap),
@@ -2940,6 +2943,9 @@ class PartyStatementExportService {
         build: (_) {
           if (entries.isEmpty) {
             return [
+              ReportExportService.pdfHeader(
+                  'بطاقات المبيعات اليومية', ReportExportService.palette(store), bold, store),
+              pw.SizedBox(height: 10),
               pw.Directionality(
                 textDirection: pw.TextDirection.rtl,
                 child: pw.Container(
@@ -2964,7 +2970,11 @@ class PartyStatementExportService {
               ),
             ];
           }
-          return entries.map((entry) {
+          return [
+            ReportExportService.pdfHeader(
+                'بطاقات المبيعات اليومية', ReportExportService.palette(store), bold, store),
+            pw.SizedBox(height: 10),
+            ...entries.map((entry) {
             final parts = entry.key.split('|');
             final accountId = parts.first;
             final day = DateTime.parse(parts.last);
@@ -2994,7 +3004,8 @@ class PartyStatementExportService {
                     : 'عليكم لحساب $otherName',
               ),
             );
-          }).toList();
+          }),
+          ];
         },
       ),
     );
@@ -3256,6 +3267,9 @@ class PartyStatementExportService {
       theme: pw.ThemeData.withFont(
           base: regular, bold: bold, fontFallback: [latin]),
       build: (_) => [
+        ReportExportService.pdfHeader(
+            'فاتورة البيع', ReportExportService.palette(store), bold, store),
+        pw.SizedBox(height: 10),
         _referenceInvoiceCard(
           store: store,
           sales: [sale],
@@ -3367,6 +3381,9 @@ class PartyStatementExportService {
         build: (_) {
           if (days.isEmpty) {
             return [
+              ReportExportService.pdfHeader(
+                  'كشف الحساب اليومي', ReportExportService.palette(store), bold, store),
+              pw.SizedBox(height: 10),
               pw.Directionality(
                 textDirection: pw.TextDirection.rtl,
                 child: pw.Container(
@@ -3392,7 +3409,11 @@ class PartyStatementExportService {
             ];
           }
 
-          return days.map((day) {
+          return [
+            ReportExportService.pdfHeader(
+                'كشف الحساب اليومي', ReportExportService.palette(store), bold, store),
+            pw.SizedBox(height: 10),
+            ...days.map((day) {
             final dayStart = DateTime(day.year, day.month, day.day);
             final dayEnd = dayStart.add(const Duration(days: 1));
             final sales = store.sales
@@ -3442,7 +3463,8 @@ class PartyStatementExportService {
                 compactNotes: true,
               ),
             );
-          }).toList();
+          }),
+          ];
         },
       ),
     );
