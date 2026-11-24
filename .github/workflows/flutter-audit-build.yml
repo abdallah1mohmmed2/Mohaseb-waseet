@@ -10,6 +10,7 @@ on:
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - 'android/**'
+      - 'docs/**'
       - 'firestore.rules'
   pull_request:
     branches: ['**']
