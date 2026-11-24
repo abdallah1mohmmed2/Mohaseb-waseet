@@ -219,24 +219,16 @@ class ReportExportService {
         jsonEncode(store.terms),
       ].join('|');
 
+  /// الهوية البصرية الرسمية المستوحاة من قالب Water، مع إبقاء بيانات
+  /// الشركة والشعار مأخوذة من إعدادات محاسب وسيط.
   static PdfTemplatePalette palette(AppStore store) =>
-      switch (store.pdfTemplate) {
-        'noir' => const PdfTemplatePalette(
-            primary: PdfColor.fromInt(0xFF202A44),
-            secondary: PdfColor.fromInt(0xFFEEF1F7),
-            accent: PdfColor.fromInt(0xFFE2A93B),
-            name: 'Noir Executive'),
-        'emerald' => const PdfTemplatePalette(
-            primary: PdfColor.fromInt(0xFF087F73),
-            secondary: PdfColor.fromInt(0xFFE9F7F3),
-            accent: PdfColor.fromInt(0xFFDAA520),
-            name: 'Emerald Ledger'),
-        _ => const PdfTemplatePalette(
-            primary: PdfColor.fromInt(0xFF5B5FEF),
-            secondary: PdfColor.fromInt(0xFFF0F1FF),
-            accent: PdfColor.fromInt(0xFF18BFC0),
-            name: 'Aurora Modern'),
-      };
+      const PdfTemplatePalette(
+        primary: PdfColor.fromInt(0xFF315B7D),
+        secondary: PdfColor.fromInt(0xFFEAF0F5),
+        accent: PdfColor.fromInt(0xFF6B9AC4),
+        name: 'Official Blue',
+      );
+
   static pw.ImageProvider? companyLogo(AppStore store) {
     if (store.companyLogoBase64.trim().isEmpty) return null;
     try {
@@ -248,38 +240,104 @@ class ReportExportService {
 
   static pw.Widget pdfHeader(
       String title, PdfTemplatePalette palette, pw.Font bold, AppStore store) {
-    final generated =
-        '${_arabicWeekday(DateTime.now())} ${DateTime.now().day.toString().padLeft(2, '0')}-${DateTime.now().month.toString().padLeft(2, '0')}-${DateTime.now().year}';
-    pw.Widget cell(String text, {bool center = false, PdfColor? color}) {
-      return pw.Container(
-        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        decoration: pw.BoxDecoration(
-          color: color ?? palette.secondary,
-          border: pw.Border.all(color: palette.primary, width: .55),
-        ),
-        child: pw.Text(text,
-            textAlign: center ? pw.TextAlign.center : pw.TextAlign.right,
-            style: pw.TextStyle(
-                font: bold,
-                fontSize: center ? 10.5 : 8.2,
-                color: center ? PdfColors.white : palette.primary)),
-      );
-    }
+    final regular = PdfResourceCache.load();
+    final generated = DateFormat('yyyy/MM/dd').format(DateTime.now());
+    final logo = companyLogo(store);
+
+    pw.Widget headerColumn(List<String> lines,
+        {pw.CrossAxisAlignment alignment = pw.CrossAxisAlignment.start}) =>
+        pw.Expanded(
+          child: pw.Column(
+            crossAxisAlignment: alignment,
+            children: [
+              for (final line in lines) ...[
+                pw.Text(
+                  line,
+                  textAlign: alignment == pw.CrossAxisAlignment.end
+                      ? pw.TextAlign.left
+                      : pw.TextAlign.right,
+                  style: pw.TextStyle(
+                    font: bold,
+                    fontSize: 9,
+                    color: palette.primary,
+                  ),
+                ),
+                pw.SizedBox(height: 4),
+              ],
+              pw.SizedBox(height: 2),
+              pw.Container(height: 1, color: palette.primary),
+            ],
+          ),
+        );
 
     return pw.Directionality(
       textDirection: pw.TextDirection.rtl,
-      child: pw.Table(
-        columnWidths: const {
-          0: pw.FlexColumnWidth(1.25),
-          1: pw.FlexColumnWidth(2.3),
-          2: pw.FlexColumnWidth(1.25),
-        },
+      child: pw.Column(
         children: [
-          pw.TableRow(children: [
-            cell('الحساب: ${store.companyName}'),
-            cell(title, center: true, color: palette.primary),
-            cell(generated),
-          ]),
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.end,
+            children: [
+              headerColumn(
+                ['محاسب وسيط', store.companyName],
+              ),
+              pw.SizedBox(width: 10),
+              pw.Container(
+                width: 68,
+                height: 70,
+                alignment: pw.Alignment.center,
+                child: logo == null
+                    ? pw.Container(
+                        width: 52,
+                        height: 52,
+                        alignment: pw.Alignment.center,
+                        decoration: pw.BoxDecoration(
+                          shape: pw.BoxShape.circle,
+                          border: pw.Border.all(
+                              color: palette.primary, width: 1.2),
+                        ),
+                        child: pw.Text(
+                          'محاسب\\nوسيط',
+                          textAlign: pw.TextAlign.center,
+                          style: pw.TextStyle(
+                            font: bold,
+                            fontSize: 8,
+                            color: palette.primary,
+                          ),
+                        ),
+                      )
+                    : pw.Image(logo, fit: pw.BoxFit.contain),
+              ),
+              pw.SizedBox(width: 10),
+              headerColumn(
+                ['التاريخ: $generated', 'التقرير: $title'],
+                alignment: pw.CrossAxisAlignment.end,
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 9),
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+            decoration: pw.BoxDecoration(
+              color: palette.secondary,
+              border: pw.Border.all(color: palette.accent, width: .65),
+              borderRadius: pw.BorderRadius.circular(3),
+            ),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  store.companyName,
+                  style: pw.TextStyle(
+                      font: bold, fontSize: 8, color: palette.primary),
+                ),
+                pw.Text(
+                  'تقرير رسمي',
+                  style: pw.TextStyle(
+                      font: bold, fontSize: 8, color: palette.primary),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
