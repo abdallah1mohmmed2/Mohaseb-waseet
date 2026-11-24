@@ -115,61 +115,13 @@ class OptimizedReportExportService {
           ),
         ),
         build: (context) {
-          final widgets = <pw.Widget>[];
-          for (var index = 0; index < groups.length; index++) {
-            final rows = groups[index];
-            widgets.add(
-              pw.Directionality(
-                textDirection: pw.TextDirection.rtl,
-                child: pw.TableHelper.fromTextArray(
-                  headers: report.headers,
-                  data: rows,
-                  headerStyle: pw.TextStyle(
-                    font: resources.bold,
-                    fontSize: 7.4,
-                    color: PdfColors.black,
-                  ),
-                  headerDecoration: pw.BoxDecoration(color: palette.primary),
-                  rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
-                  cellStyle: pw.TextStyle(
-                    font: resources.regular,
-                    fontSize: 7.2,
-                  ),
-                  cellAlignment: pw.Alignment.centerRight,
-                  cellPadding: const pw.EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 4,
-                  ),
-                  border: pw.TableBorder.all(
-                    color: palette.primary,
-                    width: .45,
-                  ),
-                  oddRowDecoration: pw.BoxDecoration(color: palette.secondary),
-                  cellBuilder: (cellIndex, data, rowNum) =>
-                      ReportExportService.rtlCell(
-                    data.toString(),
-                    rowNum == 0 ? resources.bold : resources.regular,
-                    fontSize: rowNum == 0 ? 7.4 : 7.2,
-                    color: PdfColors.black,
-                  ),
-                ),
-              ),
-            );
-            if (index + 1 < groups.length) {
-              widgets.add(pw.SizedBox(height: 10));
-            }
-            onProgress?.call(.30 + (.55 * (index + 1) / groups.length),
-                'بناء صفحة بيانات ${index + 1} من ${groups.length}');
-          }
-          final summary = ReportExportService.financialSummary(report);
-          if (summary != null &&
-              !(report.headers.contains('له') &&
-                  report.headers.contains('عليه'))) {
-            widgets.add(pw.SizedBox(height: 8));
-            widgets.add(ReportExportService.financialSummaryTable(
-                summary, palette, resources.regular, resources.bold));
-          }
-          return widgets;
+          onProgress?.call(.82, 'تنسيق البطاقات والجداول والتوقيعات الرسمية');
+          return ReportExportService.reportSectionWidgets(
+            report,
+            palette,
+            resources.regular,
+            resources.bold,
+          ).toList();
         },
       ),
     );
