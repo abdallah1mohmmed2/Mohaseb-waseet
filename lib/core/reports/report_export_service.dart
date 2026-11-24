@@ -238,105 +238,226 @@ class ReportExportService {
     }
   }
 
+  /// إعدادات الترويسة الرسمية. تبقى قابلة للتخصيص من إعدادات التطبيق
+  /// دون المساس ببيانات التقارير أو حساباتها.
+  static String officialHeaderCountry = 'الجمهورية اليمنية';
+  static String officialHeaderMinistry = 'وزارة ... / ..............';
+  static String officialHeaderInstitution = 'المؤسسة العامة ...';
+  static String officialReferenceNumber = '........................';
+  static String officialAttachments = '........................';
+  static String officialPreparedBy = 'إعداد: ....................';
+  static String officialReviewedBy = 'المراجعة: ....................';
+  static String officialApprovedBy = 'الاعتماد والختم: ....................';
+
+  static pw.Widget _officialMetadataColumn(
+    List<String> lines,
+    pw.Font bold, {
+    pw.CrossAxisAlignment alignment = pw.CrossAxisAlignment.start,
+  }) {
+    return pw.Expanded(
+      child: pw.Column(
+        crossAxisAlignment: alignment,
+        children: [
+          for (final line in lines) ...[
+            pw.Text(
+              line,
+              textAlign: alignment == pw.CrossAxisAlignment.end
+                  ? pw.TextAlign.left
+                  : pw.TextAlign.right,
+              style: pw.TextStyle(font: bold, fontSize: 9.2, color: PdfColors.black),
+            ),
+            pw.SizedBox(height: 4),
+          ],
+          pw.SizedBox(height: 2),
+          pw.Container(height: 1, color: PdfColors.black),
+        ],
+      ),
+    );
+  }
+
+  /// الترويسة الرسمية الكاملة المقتبسة بصرياً من OfficialReportTemplate في Water.
+  /// الشعار مصدره إعدادات الشركة في محاسب وسيط، وليس شعاراً حكومياً مفترضاً.
   static pw.Widget pdfHeader(
       String title, PdfTemplatePalette palette, pw.Font bold, AppStore store) {
     final generated = DateFormat('yyyy/MM/dd').format(DateTime.now());
     final logo = companyLogo(store);
-
-    pw.Widget headerColumn(List<String> lines,
-        {pw.CrossAxisAlignment alignment = pw.CrossAxisAlignment.start}) =>
-        pw.Expanded(
-          child: pw.Column(
-            crossAxisAlignment: alignment,
-            children: [
-              for (final line in lines) ...[
-                pw.Text(
-                  line,
-                  textAlign: alignment == pw.CrossAxisAlignment.end
-                      ? pw.TextAlign.left
-                      : pw.TextAlign.right,
-                  style: pw.TextStyle(
-                    font: bold,
-                    fontSize: 9,
-                    color: PdfColors.black,
-                  ),
-                ),
-                pw.SizedBox(height: 4),
-              ],
-              pw.SizedBox(height: 2),
-              pw.Container(height: 1, color: palette.primary),
-            ],
-          ),
-        );
-
     return pw.Directionality(
       textDirection: pw.TextDirection.rtl,
       child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
           pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.end,
             children: [
-              headerColumn(
-                ['محاسب وسيط', store.companyName],
-              ),
-              pw.SizedBox(width: 10),
+              _officialMetadataColumn([
+                officialHeaderCountry,
+                officialHeaderMinistry,
+                officialHeaderInstitution,
+              ], bold),
+              pw.SizedBox(width: 8),
               pw.Container(
-                width: 68,
-                height: 70,
+                width: 76,
+                height: 88,
                 alignment: pw.Alignment.center,
                 child: logo == null
                     ? pw.Container(
-                        width: 52,
-                        height: 52,
+                        width: 54,
+                        height: 54,
                         alignment: pw.Alignment.center,
                         decoration: pw.BoxDecoration(
                           shape: pw.BoxShape.circle,
-                          border: pw.Border.all(
-                              color: palette.primary, width: 1.2),
+                          border: pw.Border.all(color: PdfColors.grey600, width: 1.2),
                         ),
                         child: pw.Text(
-                          'محاسب\nوسيط',
+                          'الشعار',
                           textAlign: pw.TextAlign.center,
-                          style: pw.TextStyle(
-                            font: bold,
-                            fontSize: 8,
-                            color: palette.primary,
-                          ),
+                          style: pw.TextStyle(font: bold, fontSize: 8, color: PdfColors.grey700),
                         ),
                       )
                     : pw.Image(logo, fit: pw.BoxFit.contain),
               ),
-              pw.SizedBox(width: 10),
-              headerColumn(
-                ['التاريخ: $generated', 'التقرير: $title'],
-                alignment: pw.CrossAxisAlignment.end,
-              ),
+              pw.SizedBox(width: 8),
+              _officialMetadataColumn([
+                'التاريخ: $generated',
+                'الرقم: $officialReferenceNumber',
+                'المرفقات: $officialAttachments',
+              ], bold, alignment: pw.CrossAxisAlignment.end),
             ],
           ),
-          pw.SizedBox(height: 9),
-          pw.Container(
-            padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 8),
-            decoration: pw.BoxDecoration(
-              color: palette.secondary,
-              border: pw.Border.all(color: palette.accent, width: .65),
-              borderRadius: pw.BorderRadius.circular(3),
-            ),
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Text(
-                  store.companyName,
-                  style: pw.TextStyle(
-                      font: bold, fontSize: 8, color: PdfColors.black),
-                ),
-                pw.Text(
-                  'تقرير رسمي',
-                  style: pw.TextStyle(
-                      font: bold, fontSize: 8, color: PdfColors.black),
-                ),
-              ],
+          pw.SizedBox(height: 14),
+          pw.Center(
+            child: pw.Text(
+              title,
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(font: bold, fontSize: 18, color: PdfColors.black),
             ),
           ),
+          pw.SizedBox(height: 14),
+        ],
+      ),
+    );
+  }
+
+  /// بطاقات الملخص الرسمية: ثلاث بطاقات في كل صف، وتستند حصراً إلى بيانات التقرير.
+  static pw.Widget officialSummaryCards(
+    ReportTable report,
+    PdfTemplatePalette palette,
+    pw.Font regular,
+    pw.Font bold,
+  ) {
+    final summary = financialSummary(report);
+    final cards = <({String title, String value, bool blue, bool large})>[
+      (title: 'عدد السجلات', value: report.rows.length.toString(), blue: true, large: false),
+      if (summary != null)
+        (title: 'إجمالي له', value: formatWholeDown(summary.to), blue: false, large: false),
+      if (summary != null)
+        (title: 'إجمالي عليه', value: formatWholeDown(summary.due), blue: true, large: false),
+      if (summary != null)
+        (title: 'صافي الرصيد', value: formatBalanceWithDirection(summary.balance), blue: false, large: true),
+    ];
+    final rows = <pw.Widget>[];
+    for (var offset = 0; offset < cards.length; offset += 3) {
+      final chunk = cards.skip(offset).take(3).toList();
+      rows.add(pw.Padding(
+        padding: const pw.EdgeInsets.only(bottom: 10),
+        child: pw.Row(children: [
+          for (var index = 0; index < 3; index++) ...[
+            if (index > 0) pw.SizedBox(width: 12),
+            pw.Expanded(
+              child: index >= chunk.length
+                  ? pw.SizedBox()
+                  : _officialStatCard(
+                      chunk[index].title,
+                      chunk[index].value,
+                      offset + index + 1,
+                      chunk[index].blue,
+                      chunk[index].large,
+                      regular,
+                      bold,
+                    ),
+            ),
+          ],
+        ]),
+      ));
+    }
+    return pw.Column(children: rows);
+  }
+
+  static pw.Widget _officialStatCard(
+    String title,
+    String value,
+    int number,
+    bool blue,
+    bool large,
+    pw.Font regular,
+    pw.Font bold,
+  ) {
+    final background = blue
+        ? const PdfColor.fromInt(0xFFD6E6F2)
+        : const PdfColor.fromInt(0xFFE5E6E8);
+    final border = blue
+        ? const PdfColor.fromInt(0xFF6B9AC4)
+        : const PdfColor.fromInt(0xFF8C8C8C);
+    return pw.Stack(children: [
+      pw.Container(
+        height: large ? 76 : 60,
+        margin: const pw.EdgeInsets.only(top: 5),
+        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        decoration: pw.BoxDecoration(
+          color: background,
+          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+          border: pw.Border.all(color: border, width: large ? 1.5 : .9),
+        ),
+        child: pw.Column(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text(title, textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(font: bold, fontSize: 9.2)),
+            pw.Container(
+              width: 82,
+              height: 22,
+              alignment: pw.Alignment.center,
+              decoration: pw.BoxDecoration(
+                color: const PdfColor.fromInt(0xFFF5F5F5),
+                border: pw.Border.all(color: PdfColors.grey700, width: .8),
+                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+              ),
+              child: pw.FittedBox(
+                fit: pw.BoxFit.scaleDown,
+                child: pw.Text(value, style: pw.TextStyle(font: bold, fontSize: 10)),
+              ),
+            ),
+          ],
+        ),
+      ),
+      pw.Positioned(
+        top: 0,
+        right: large ? 50 : 6,
+        child: pw.Container(
+          width: 17,
+          height: 17,
+          alignment: pw.Alignment.center,
+          decoration: pw.BoxDecoration(
+            color: background,
+            border: pw.Border.all(color: PdfColors.grey800, width: .9),
+            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
+          ),
+          child: pw.Text('$number', style: pw.TextStyle(font: bold, fontSize: 9)),
+        ),
+      ),
+    ]);
+  }
+
+  static pw.Widget officialSignatures(pw.Font bold) {
+    final style = pw.TextStyle(font: bold, fontSize: 10.5);
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(top: 28),
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Expanded(child: pw.Text(officialPreparedBy, style: style)),
+          pw.Expanded(child: pw.Text(officialReviewedBy, style: style)),
+          pw.Expanded(child: pw.Text(officialApprovedBy, style: style)),
         ],
       ),
     );
@@ -402,8 +523,8 @@ class ReportExportService {
       child: pw.TableHelper.fromTextArray(
           headers: report.headers,
           data: rows,
-          headerDecoration: pw.BoxDecoration(color: palette.primary),
-          oddRowDecoration: pw.BoxDecoration(color: palette.secondary),
+          headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFC5D5E4)),
+          oddRowDecoration: const pw.BoxDecoration(color: PdfColors.white),
           rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
           columnWidths: columnWidths,
           defaultColumnWidth: const pw.FlexColumnWidth(1),
@@ -420,7 +541,7 @@ class ReportExportService {
               fontSize: rowNum == 0 ? headerSize : bodySize,
               color: PdfColors.black),
           border: pw.TableBorder.all(
-              color: palette.primary, width: isAccountingBook ? .65 : .45)),
+              color: PdfColors.black, width: .8)),
     );
   }
 
@@ -509,13 +630,16 @@ class ReportExportService {
   static Iterable<pw.Widget> reportSectionWidgets(ReportTable report,
       PdfTemplatePalette palette, pw.Font regular, pw.Font bold) {
     final widgets = <pw.Widget>[
-      ...chunkedPdfTables(report, palette, regular, bold)
+      officialSummaryCards(report, palette, regular, bold),
+      pw.SizedBox(height: 8),
+      ...chunkedPdfTables(report, palette, regular, bold),
     ];
     final summary = financialSummary(report);
     if (summary != null && !_hasExplicitPartySummary(report)) {
       widgets.add(pw.SizedBox(height: 5));
       widgets.add(financialSummaryTable(summary, palette, regular, bold));
     }
+    widgets.add(officialSignatures(bold));
     return widgets;
   }
 
