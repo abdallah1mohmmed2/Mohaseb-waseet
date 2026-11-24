@@ -295,7 +295,7 @@ class ReportExportService {
                               color: palette.primary, width: 1.2),
                         ),
                         child: pw.Text(
-                          'محاسب\\nوسيط',
+                          'محاسب\nوسيط',
                           textAlign: pw.TextAlign.center,
                           style: pw.TextStyle(
                             font: bold,
@@ -1317,7 +1317,7 @@ class ReportExportService {
                   child: pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
                       children: [
-                        ReportExportService.pdfHeader('تقرير Market Accounting',
+                        ReportExportService.pdfHeader('التقرير العام',
                             ReportExportService.palette(store), bold, store),
                         pw.SizedBox(height: 12),
                         ...reportsForPdf.map((report) => pw.Column(
@@ -1532,7 +1532,7 @@ class ReportExportService {
     final file = File('${directory.path}/market_accounting_report.xlsx');
     await file.writeAsBytes(await excel(store, filter), flush: true);
     await Share.shareXFiles([XFile(file.path)],
-        text: 'تقرير Market Accounting بصيغة Excel');
+        text: 'تقرير محاسب وسيط بصيغة Excel');
   }
 
   static Future<Uint8List> singlePdf(ReportTable report,
