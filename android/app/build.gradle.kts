@@ -6,6 +6,11 @@ val keystoreProperties = Properties()
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
+val releaseStoreFile = keystoreProperties.getProperty("storeFile")
+    ?.let { rootProject.file(it) }
+val hasReleaseSigning = listOf("keyAlias", "keyPassword", "storePassword")
+    .all { !keystoreProperties.getProperty(it).isNullOrBlank() } &&
+    releaseStoreFile?.isFile == true
 
 plugins {
     id("com.android.application")
@@ -36,8 +41,8 @@ android {
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
+        // You can force using the value of versionCode by specifying the following flag during build:
+        // -P force-version-code-ignoring-abi=true
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -47,13 +52,19 @@ android {
             keyAlias = keystoreProperties["keyAlias"] as String?
             keyPassword = keystoreProperties["keyPassword"] as String?
             storePassword = keystoreProperties["storePassword"] as String?
-            storeFile = keystoreProperties["storeFile"]?.let { rootProject.file(it) }
+            storeFile = releaseStoreFile
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            // Use the private production keystore when configured; otherwise create an
+            // installable CI/test APK signed with the Android debug certificate.
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
