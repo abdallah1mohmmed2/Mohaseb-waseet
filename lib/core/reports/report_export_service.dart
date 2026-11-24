@@ -1483,34 +1483,6 @@ class ReportExportService {
           AppStore store, ReportFilter filter) =>
       unifiedFinancialReportPdf(store, filter, title: 'تقرير الصناديق');
 
-  static pw.Widget _reportMetric(
-      String label, String value, pw.Font regular, pw.Font bold, PdfColor color,
-      {required PdfTemplatePalette palette}) {
-    return pw.Expanded(
-      child: pw.Container(
-        margin: const pw.EdgeInsets.symmetric(horizontal: 3),
-        padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-        decoration: pw.BoxDecoration(
-          color: palette.secondary,
-          border: pw.Border.all(color: color, width: .6),
-          borderRadius: pw.BorderRadius.circular(3),
-        ),
-        child: pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
-            pw.Text(label,
-                textAlign: pw.TextAlign.center,
-                style: pw.TextStyle(font: regular, fontSize: 7)),
-            pw.SizedBox(height: 2),
-            pw.Text(value,
-                textAlign: pw.TextAlign.center,
-                style: pw.TextStyle(font: bold, fontSize: 10, color: color)),
-          ],
-        ),
-      ),
-    );
-  }
-
   static Future<Uint8List> unifiedFinancialReportPdf(
       AppStore store, ReportFilter filter,
       {required String title}) async {
@@ -1528,14 +1500,6 @@ class ReportExportService {
     final rows = report.rows.where((row) => row.isNotEmpty).toList();
     final totalRows = report.totals.where((row) => row.isNotEmpty).toList();
     final data = [...rows, ...totalRows];
-    final numericTotals = <String>[];
-    if (totalRows.isNotEmpty) {
-      for (var i = 0; i < totalRows.first.length; i++) {
-        final value = double.tryParse(totalRows.first[i]);
-        if (value != null) numericTotals.add(formatWholeDown(value));
-      }
-    }
-    final unifiedSummary = financialSummary(report);
     final document = pw.Document(
       compress: true,
       title: title,
