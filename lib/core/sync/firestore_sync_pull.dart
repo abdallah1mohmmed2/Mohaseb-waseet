@@ -89,7 +89,12 @@ class FirestoreSyncPull {
           success: false,
           errorCode: error.code,
         ));
-        rethrow;
+        throw FirebaseException(
+          plugin: error.plugin,
+          code: error.code,
+          message: 'فشل سحب مجموعة Firestore: tenants/$tenantId/${entry.key} — ${error.message ?? error.code}',
+          stackTrace: error.stackTrace,
+        );
       }
       final rows = <Map<String, dynamic>>[];
       for (final doc in snapshot.docs) {
@@ -143,7 +148,12 @@ class FirestoreSyncPull {
         success: false,
         errorCode: error.code,
       ));
-      rethrow;
+      throw FirebaseException(
+        plugin: error.plugin,
+        code: error.code,
+        message: 'فشل سحب إعدادات المؤسسة: tenants/$tenantId/settings — ${error.message ?? error.code}',
+        stackTrace: error.stackTrace,
+      );
     }
     for (final document in settingsSnapshot.docs) {
       hasData = true;
