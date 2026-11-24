@@ -223,8 +223,8 @@ class ReportExportService {
   /// الشركة والشعار مأخوذة من إعدادات محاسب وسيط.
   static PdfTemplatePalette palette(AppStore store) =>
       const PdfTemplatePalette(
-        primary: PdfColor.fromInt(0xFF315B7D),
-        secondary: PdfColor.fromInt(0xFFEAF0F5),
+        primary: PdfColor.fromInt(0xFFC5D5E4),
+        secondary: PdfColor.fromInt(0xFFF5F5F5),
         accent: PdfColor.fromInt(0xFF6B9AC4),
         name: 'Official Blue',
       );
@@ -258,7 +258,7 @@ class ReportExportService {
                   style: pw.TextStyle(
                     font: bold,
                     fontSize: 9,
-                    color: palette.primary,
+                    color: PdfColors.black,
                   ),
                 ),
                 pw.SizedBox(height: 4),
@@ -327,7 +327,7 @@ class ReportExportService {
                 pw.Text(
                   store.companyName,
                   style: pw.TextStyle(
-                      font: bold, fontSize: 8, color: palette.primary),
+                      font: bold, fontSize: 8, color: PdfColors.black),
                 ),
                 pw.Text(
                   'تقرير رسمي',
@@ -408,7 +408,7 @@ class ReportExportService {
           columnWidths: columnWidths,
           defaultColumnWidth: const pw.FlexColumnWidth(1),
           headerStyle: pw.TextStyle(
-              font: bold, fontSize: headerSize, color: PdfColors.white),
+              font: bold, fontSize: headerSize, color: PdfColors.black),
           cellStyle: pw.TextStyle(
               font: regular, fontSize: bodySize, color: PdfColors.black),
           cellAlignment: pw.Alignment.centerRight,
@@ -418,7 +418,7 @@ class ReportExportService {
           cellBuilder: (index, data, rowNum) => _directionalCell(
               data.toString(), rowNum == 0 ? bold : regular,
               fontSize: rowNum == 0 ? headerSize : bodySize,
-              color: rowNum == 0 ? PdfColors.white : PdfColors.black),
+              color: PdfColors.black),
           border: pw.TableBorder.all(
               color: palette.primary, width: isAccountingBook ? .65 : .45)),
     );
@@ -1497,7 +1497,7 @@ class ReportExportService {
               oddRowDecoration: pw.BoxDecoration(color: palette.secondary),
               rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
               headerStyle: pw.TextStyle(
-                  font: bold, fontSize: 8.1, color: PdfColors.white),
+                  font: bold, fontSize: 8.1, color: PdfColors.black),
               cellStyle: pw.TextStyle(font: regular, fontSize: 7.4),
               cellAlignment: pw.Alignment.centerRight,
               cellPadding:
@@ -1505,7 +1505,7 @@ class ReportExportService {
               cellBuilder: (index, data, rowNum) => _directionalCell(
                   data.toString(), rowNum == 0 ? bold : regular,
                   fontSize: rowNum == 0 ? 8.1 : 7.4,
-                  color: rowNum == 0 ? PdfColors.white : PdfColors.black),
+                  color: PdfColors.black),
             ),
           ),
       ],
