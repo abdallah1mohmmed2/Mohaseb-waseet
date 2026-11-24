@@ -240,7 +240,6 @@ class ReportExportService {
 
   static pw.Widget pdfHeader(
       String title, PdfTemplatePalette palette, pw.Font bold, AppStore store) {
-    final regular = PdfResourceCache.load();
     final generated = DateFormat('yyyy/MM/dd').format(DateTime.now());
     final logo = companyLogo(store);
 
