@@ -262,7 +262,7 @@ class _TenantGateState extends State<TenantGate> {
       if (mounted) {
         final detail = switch (error.code) {
           'permission-denied' =>
-              'صلاحية مرفوضة أثناء $stage. تفاصيل الطلب: ${error.message ?? 'لم يحدد Firestore المسار'}. تحقق من المسار والمجموعة المذكورين؛ active=true وحدها لا تمنح الصلاحية.',
+              'صلاحية مرفوضة أثناء $stage. تفاصيل الطلب: ${error.message ?? "لم يحدد Firestore المسار"}. تحقق من المسار والمجموعة المذكورين؛ active=true وحدها لا تمنح الصلاحية.',
           'not-found' => 'لم يُعثر على العضوية في المسار المحدد.',
           'failed-precondition' => 'قاعدة Firestore غير مفعلة أو لم تُنشأ بعد.',
           'unavailable' ||
