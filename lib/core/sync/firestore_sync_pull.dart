@@ -119,6 +119,11 @@ class FirestoreSyncPull {
     try {
       settingsSnapshot = await root
           .collection('settings')
+          // Exclude the protected control document at query time. Firestore
+          // Rules are not result filters: a broad collection query can be
+          // denied when it could include app_control, even though we skip it
+          // after downloading the snapshot.
+          .where(FieldPath.documentId, isNotEqualTo: 'app_control')
           .get(const GetOptions(source: Source.server));
       settingsWatch.stop();
       unawaited(FirebaseUsageMeter.instance.record(
