@@ -217,6 +217,7 @@ class ReportExportService {
         store.showReportReferences,
         store.pdfTemplate,
         jsonEncode(store.terms),
+        officialTemplateCacheKey,
       ].join('|');
 
   /// الهوية البصرية الرسمية المستوحاة من قالب Water، مع إبقاء بيانات
@@ -248,6 +249,18 @@ class ReportExportService {
   static String officialPreparedBy = 'إعداد: ....................';
   static String officialReviewedBy = 'المراجعة: ....................';
   static String officialApprovedBy = 'الاعتماد والختم: ....................';
+
+  /// يدخل في مفاتيح التخزين المؤقت حتى لا يعاد استخدام PDF بإعدادات ترويسة قديمة.
+  static String get officialTemplateCacheKey => [
+        officialHeaderCountry,
+        officialHeaderMinistry,
+        officialHeaderInstitution,
+        officialReferenceNumber,
+        officialAttachments,
+        officialPreparedBy,
+        officialReviewedBy,
+        officialApprovedBy,
+      ].join('|');
 
   static pw.Widget _officialMetadataColumn(
     List<String> lines,
