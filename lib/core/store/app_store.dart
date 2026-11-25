@@ -2405,44 +2405,36 @@ class AppStore extends ChangeNotifier {
           conflictAlgorithm: ConflictAlgorithm.replace);
     }
     final outbox = SyncOutboxRepository(SqliteStore.instance);
+    Future<void> enqueueEntity(String collection, String id,
+        Map<String, dynamic> payload) =>
+        outbox.enqueue(
+          id: '$collection:$id',
+          tenantId: tenantId,
+          entityType: collection,
+          entityId: id,
+          operation: 'upsert',
+          payload: payload,
+          schemaVersion: 1,
+          deviceId: deviceId,
+          executor: tx,
+        );
     for (final sale in salesRows) {
-      await outbox.enqueue(
-        id: 'sale:${sale.id}',
-        tenantId: tenantId,
-        entityType: 'sales',
-        entityId: sale.id,
-        operation: 'upsert',
-        payload: sale.toJson(),
-        schemaVersion: 1,
-        deviceId: deviceId,
-        executor: tx,
-      );
+      await enqueueEntity('sales', sale.id, sale.toJson());
     }
     for (final payment in paymentRows) {
-      await outbox.enqueue(
-        id: 'payment:${payment.id}',
-        tenantId: tenantId,
-        entityType: 'payments',
-        entityId: payment.id,
-        operation: 'upsert',
-        payload: payment.toJson(),
-        schemaVersion: 1,
-        deviceId: deviceId,
-        executor: tx,
-      );
+      await enqueueEntity('payments', payment.id, payment.toJson());
+    }
+    for (final movement in movementRows) {
+      await enqueueEntity('account_movements', movement.id, movement.toJson());
+    }
+    for (final movement in cashRows) {
+      await enqueueEntity('cash_movements', movement.id, movement.toJson());
+    }
+    for (final settlement in settlementRows) {
+      await enqueueEntity('seller_settlements', settlement.id, settlement.toJson());
     }
     for (final entry in ledgerRows) {
-      await outbox.enqueue(
-        id: 'ledger:${entry.id}',
-        tenantId: tenantId,
-        entityType: 'ledger_entries',
-        entityId: entry.id,
-        operation: 'append',
-        payload: entry.toJson(),
-        schemaVersion: 1,
-        deviceId: deviceId,
-        executor: tx,
-      );
+      await enqueueEntity('ledger_entries', entry.id, entry.toJson());
     }
   }
 

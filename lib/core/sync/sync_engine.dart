@@ -124,6 +124,29 @@ class SyncOutboxRepository {
     DatabaseExecutor? executor,
   }) async {
     final db = executor ?? await store.database;
+    final payloadJson = _canonicalJson(payload);
+    final existing = await db.query(
+      'sync_outbox',
+      where: 'id = ? AND tenant_id = ?',
+      whereArgs: [id, tenantId],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) {
+      final row = existing.first;
+      final samePayload = _canonicalJson(
+            jsonDecode('${row['payload_json']}') as Map<String, dynamic>,
+          ) == payloadJson;
+      final sameIdentity = row['entity_type'] == entityType &&
+          row['entity_id'] == entityId &&
+          row['operation'] == operation &&
+          row['schema_version'] == schemaVersion &&
+          row['device_id'] == deviceId;
+      if (samePayload && sameIdentity) {
+        // Avoid resetting pending/failed/processing/synced records on every
+        // full local snapshot. Synced identical rows are never re-uploaded.
+        return;
+      }
+    }
     await db.insert(
       'sync_outbox',
       {
@@ -132,7 +155,7 @@ class SyncOutboxRepository {
         'entity_type': entityType,
         'entity_id': entityId,
         'operation': operation,
-        'payload_json': jsonEncode(payload),
+        'payload_json': payloadJson,
         'schema_version': schemaVersion,
         'device_id': deviceId,
         'created_at': DateTime.now().toUtc().toIso8601String(),
@@ -141,8 +164,6 @@ class SyncOutboxRepository {
         'status': 'pending',
         'last_error': '',
       },
-      // replace مهم عند تعديل نفس العملية؛ يجب أن تُستبدل الحمولة القديمة
-      // وتعود العملية إلى pending بدل تجاهل التعديل.
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
@@ -329,4 +350,17 @@ class SyncEngine {
       _running = false;
     }
   }
+}
+
+/// Stable JSON representation used to detect unchanged outbox payloads.
+String _canonicalJson(Map<String, dynamic> value) =>
+    jsonEncode(_canonicalSyncValue(value));
+
+dynamic _canonicalSyncValue(dynamic value) {
+  if (value is Map) {
+    final keys = value.keys.map((key) => '$key').toList()..sort();
+    return {for (final key in keys) key: _canonicalSyncValue(value[key])};
+  }
+  if (value is List) return value.map(_canonicalSyncValue).toList();
+  return value;
 }
