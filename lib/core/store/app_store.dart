@@ -2375,6 +2375,9 @@ class AppStore extends ChangeNotifier {
     DatabaseExecutor tx, {
     required List<SaleRecord> salesRows,
     required List<PaymentRecord> paymentRows,
+    required List<AccountMovement> movementRows,
+    required List<CashMovement> cashRows,
+    required List<SellerSettlement> settlementRows,
     required List<LedgerEntry> ledgerRows,
   }) async {
     final tenantRows = await tx.query(
@@ -2774,6 +2777,9 @@ class AppStore extends ChangeNotifier {
         tx,
         salesRows: salesRows,
         paymentRows: paymentRows,
+        movementRows: movementRows,
+        cashRows: cashRows,
+        settlementRows: settlementRows,
         ledgerRows: ledgerRows,
       );
     });
