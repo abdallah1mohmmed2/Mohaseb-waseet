@@ -1,12 +1,18 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../lib/core/storage/sqlite_store.dart';
 import '../lib/core/sync/sync_engine.dart';
 
 void main() {
   late Directory directory;
+
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('sync-outbox-dedupe-');
