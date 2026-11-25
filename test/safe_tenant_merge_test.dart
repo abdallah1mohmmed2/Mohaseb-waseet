@@ -41,6 +41,18 @@ void main() {
       expect(result.conflicts, contains('sales (row without stable id)'));
     });
 
+    test('uses natural keys for fiscal years and app settings', () {
+      final result = SafeTenantMerge.merge(
+        {'fiscal_years': jsonEncode([{'year': 2025, 'status': 'open'}]),
+         'app_settings': jsonEncode([{'key': 'rate', 'value': '10'}])},
+        {'fiscal_years': jsonEncode([{'year': 2026, 'status': 'closed'}]),
+         'app_settings': jsonEncode([{'key': 'currency', 'value': 'YER'}])},
+      );
+      expect(result.safe, isTrue);
+      expect(jsonDecode(result.documents['fiscal_years']!), hasLength(2));
+      expect(jsonDecode(result.documents['app_settings']!), hasLength(2));
+    });
+
     test('flags changed scalar settings', () {
       final result = SafeTenantMerge.merge(
         {'setting': jsonEncode({'value': 1})},

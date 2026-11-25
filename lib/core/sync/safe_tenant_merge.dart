@@ -47,11 +47,15 @@ class SafeTenantMerge {
     final conflicts = <String>[];
     for (final source in [local, cloud]) {
       for (final item in source) {
-        if (item is! Map || item['id'] == null || '${item['id']}'.isEmpty) {
+        if (item is! Map) {
+          conflicts.add('$key (invalid row)');
+          continue;
+        }
+        final id = _stableId(key, item);
+        if (id == null || id.isEmpty) {
           conflicts.add('$key (row without stable id)');
           continue;
         }
-        final id = '${item['id']}';
         final normalized = Map<String, dynamic>.from(item);
         if (rows.containsKey(id) &&
             _canonical(rows[id]) != _canonical(normalized)) {
@@ -62,6 +66,23 @@ class SafeTenantMerge {
       }
     }
     return (rows: rows.values.toList(), conflicts: conflicts);
+  }
+
+  /// Stable key exceptions for relational tables whose SQLite primary key is
+  /// represented by a natural key in exported JSON (not an `id` field).
+  static String? _stableId(String documentKey, Map item) {
+    final id = item['id'];
+    if (id != null && '$id'.trim().isNotEmpty) return '$id';
+    switch (documentKey) {
+      case 'fiscal_years':
+        final year = item['year'];
+        return year == null ? null : '$year';
+      case 'app_settings':
+        final key = item['key'];
+        return key == null || '$key'.trim().isEmpty ? null : '$key';
+      default:
+        return null;
+    }
   }
 
   static String _canonical(dynamic value) {

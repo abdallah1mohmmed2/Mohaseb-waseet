@@ -28,6 +28,19 @@ class SyncRuntime {
     await LedgerStore.instance.reloadFromStorage();
     await AdvancedStore.instance.reloadFromStorage();
 
+    final store = SqliteStore.instance;
+    final hasLocalData = await store.hasProtectedLocalData();
+    if (hasLocalData) {
+      final db = await store.database;
+      final profile = await db.query('tenant_profile',
+          columns: ['tenant_id'], where: 'id = 1', limit: 1);
+      if (profile.isEmpty || '${profile.first['tenant_id']}' != tenantId) {
+        _syncPausedReason =
+            'تم إيقاف المزامنة الآمنة: لا يمكن إثبات أن البيانات المحلية تخص المؤسسة المحددة. '
+            'لم يتم تنزيل أو دمج أو رفع بيانات.';
+        return;
+      }
+    }
     final remote = await FirestoreSyncPull().download(tenantId);
     if (remote.hasData) {
       final store = SqliteStore.instance;
@@ -41,6 +54,15 @@ class SyncRuntime {
               'تعذر الدمج الآمن: توجد سجلات متعارضة بنفس المعرف. '
               'تم الاحتفاظ بالبيانات المحلية كما هي وإيقاف المزامنة. '
               'المتعارض: ${merge.conflicts.take(8).join('، ')}';
+          return;
+        }
+        // A durable copy must be confirmed before import can clear and rebuild
+        // relational tables. Backup failure is fail-closed.
+        try {
+          await store.createPreSyncMergeBackup();
+        } catch (error) {
+          _syncPausedReason =
+              'تم إيقاف الدمج لأن النسخة الاحتياطية قبل الدمج لم تنجح: $error';
           return;
         }
         await store.importDocuments(merge.documents);

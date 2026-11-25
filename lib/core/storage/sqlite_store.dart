@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -1139,6 +1140,21 @@ class SqliteStore {
               'value': r['value'],
             });
     return documents;
+  }
+
+  /// Creates a durable SQLite copy before any safety reconciliation import.
+  /// A full WAL checkpoint is attempted first so the copied main file includes
+  /// committed data. If backup fails, callers must abort reconciliation.
+  Future<String> createPreSyncMergeBackup() async {
+    final db = await database;
+    await db.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    final directory = await getApplicationDocumentsDirectory();
+    final backupDirectory = Directory(p.join(directory.path, 'sync_merge_backups'));
+    await backupDirectory.create(recursive: true);
+    final timestamp = DateTime.now().toUtc().toIso8601String().replaceAll(':', '-');
+    final destination = p.join(backupDirectory.path, 'pre_merge_$timestamp.sqlite');
+    await File(db.path).copy(destination);
+    return destination;
   }
 
   Future<void> importDocuments(Map<String, String> documents,
