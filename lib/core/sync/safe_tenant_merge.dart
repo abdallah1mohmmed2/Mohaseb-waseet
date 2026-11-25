@@ -102,10 +102,11 @@ class SafeTenantMerge {
       return {for (final key in keys) key: _canonicalValue(value[key])};
     }
     if (value is List) return value.map(_canonicalValue).toList();
-    if (value is num) return value == value.round() ? value.round() : value.toDouble();
-    if (value is String && RegExp(r'^\\d{4}-\\d{2}-\\d{2}(?:[Tt ].*)?
-}
-).hasMatch(value)) {
+    if (value is num) {
+      return value == value.round() ? value.round() : value.toDouble();
+    }
+    if (value is String && value.length >= 10 &&
+        value[4] == '-' && value[7] == '-') {
       final parsed = DateTime.tryParse(value);
       if (parsed != null) return parsed.toUtc().toIso8601String();
     }
