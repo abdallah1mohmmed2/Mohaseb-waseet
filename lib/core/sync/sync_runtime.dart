@@ -70,14 +70,28 @@ class SyncRuntime {
       }
     }
     final db = await store.database;
-    final cursorRows = await db.query('sync_state',
-        columns: ['last_pulled_cursor'], where: 'tenant_id = ?',
+    final syncStateRows = await db.query('sync_state',
+        columns: ['last_pulled_cursor', 'last_pull_attempt_at'],
+        where: 'tenant_id = ?',
         whereArgs: [tenantId], limit: 1);
-    final cursor = cursorRows.isEmpty
+    final cursor = syncStateRows.isEmpty
         ? ''
-        : '${cursorRows.first['last_pulled_cursor'] ?? ''}';
-    final remote = await FirestoreSyncPull().download(tenantId, cursor: cursor);
-    if (remote.hasData) {
+        : '${syncStateRows.first['last_pulled_cursor'] ?? ''}';
+    final lastPullAttempt = syncStateRows.isEmpty
+        ? null
+        : DateTime.tryParse(
+            '${syncStateRows.first['last_pull_attempt_at'] ?? ''}');
+    // Pull remote changes at most once per five minutes per tenant/database.
+    // Push Outbox remains immediate; remote changes from other devices may
+    // appear with up to this bounded delay while the app is repeatedly opened.
+    const pullCooldown = Duration(minutes: 5);
+    final pullSkipped = cursor.isNotEmpty &&
+        lastPullAttempt != null &&
+        DateTime.now().toUtc().difference(lastPullAttempt.toUtc()) < pullCooldown;
+    final remote = pullSkipped
+        ? FirestorePullResult(documents: const {}, hasData: true, nextCursor: cursor)
+        : await FirestoreSyncPull().download(tenantId, cursor: cursor);
+    if (!pullSkipped && remote.hasData) {
       final store = SqliteStore.instance;
       if (await store.hasProtectedLocalData()) {
         // Export relational source-of-truth locally, then compare before any
@@ -134,11 +148,13 @@ class SyncRuntime {
     _startupSyncKeys = null;
     // Save the cursor only after successful reconciliation/import. The next
     // launch reads only documents changed since this server timestamp.
-    if (remote.nextCursor.isNotEmpty) {
+    if (!pullSkipped && remote.nextCursor.isNotEmpty) {
+      final now = DateTime.now().toUtc().toIso8601String();
       await db.insert('sync_state', {
         'tenant_id': tenantId,
         'last_pulled_cursor': remote.nextCursor,
-        'last_success_at': DateTime.now().toUtc().toIso8601String(),
+        'last_success_at': now,
+        'last_pull_attempt_at': now,
         'schema_version': 1,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     }

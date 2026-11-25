@@ -19,7 +19,7 @@ class SqliteStore {
   SqliteStore._();
   static final SqliteStore instance = SqliteStore._();
 
-  static const relationalVersion = 9;
+  static const relationalVersion = 10;
   Database? _db;
 
   Future<void> runTransaction(
@@ -91,6 +91,9 @@ class SqliteStore {
           }
           if (oldVersion < 9) {
             await _createFirebaseUsageSchema(tx);
+          }
+          if (oldVersion < 10) {
+            await _addSyncStateColumnIfMissing(tx, 'last_pull_attempt_at', 'TEXT');
           }
           await _setSchemaVersion(tx, newVersion);
         });
@@ -189,6 +192,12 @@ class SqliteStore {
     )''');
   }
 
+  Future<void> _addSyncStateColumnIfMissing(DatabaseExecutor db, String column, String declaration) async {
+    final columns = await db.rawQuery('PRAGMA table_info(sync_state)');
+    if (columns.any((row) => row['name'] == column)) return;
+    await db.execute('ALTER TABLE sync_state ADD COLUMN $column $declaration');
+  }
+
   Future<void> _createSyncSchema(DatabaseExecutor db) async {
     await db.execute('''CREATE TABLE IF NOT EXISTS sync_outbox(
       id TEXT PRIMARY KEY,
@@ -210,6 +219,7 @@ class SqliteStore {
       tenant_id TEXT PRIMARY KEY,
       last_pulled_cursor TEXT NOT NULL DEFAULT '',
       last_success_at TEXT,
+      last_pull_attempt_at TEXT,
       schema_version INTEGER NOT NULL DEFAULT 1
     )''');
     await db.execute(
