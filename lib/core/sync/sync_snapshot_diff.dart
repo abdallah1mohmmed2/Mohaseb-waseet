@@ -76,7 +76,7 @@ Map<String, Set<String>> localOnlySyncKeys(
         if (!syncableSettings.contains(key)) continue;
         final remote = cloudByKey[key];
         if (remote == null || remote['deleted'] == true ||
-            jsonEncode(row['value']) != jsonEncode(remote['value'])) {
+            '${row['value'] ?? ''}' != '${remote['value'] ?? ''}') {
           (result['settings'] ??= <String>{}).add(key);
         }
       }

@@ -23,12 +23,12 @@ void main() {
     expect(localOnlySyncKeys(local, cloud), isEmpty);
   });
 
-  test('only missing or different syncable settings are queued', () {
+  test('equal string settings are not queued, and only changed syncable settings are', () {
     final local = {
       'app_settings':
-          '[{"key":"feeRate","value":"2"},{"key":"sync.device_id","value":"D"}]'
+          '[{"key":"feeRate","value":"2"},{"key":"currency","value":"YER"},{"key":"sync.device_id","value":"D"}]'
     };
-    final cloud = {'app_settings': '[{"key":"feeRate","value":"1"}]'};
+    final cloud = {'app_settings': '[{"key":"feeRate","value":"1"},{"key":"currency","value":"YER"}]'};
     expect(localOnlySyncKeys(local, cloud)['settings'], {'feeRate'});
   });
 }
