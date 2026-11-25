@@ -2438,7 +2438,10 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  Future<void> _enqueueFullSyncSnapshot(DatabaseExecutor tx) async {
+  Future<void> _enqueueFullSyncSnapshot(
+    DatabaseExecutor tx, {
+    Map<String, Set<String>>? onlyEntityKeys,
+  }) async {
     final tenantRows = await tx.query('tenant_profile',
         columns: ['tenant_id'], where: 'id = 1', limit: 1);
     if (tenantRows.isEmpty) return;
@@ -2459,19 +2462,24 @@ class AppStore extends ChangeNotifier {
     }
     final outbox = SyncOutboxRepository(SqliteStore.instance);
     Future<void> enqueue(
-            String collection, String id, Map<String, dynamic> payload) =>
-        outbox.enqueue(
-          id: '$collection:$id',
-          tenantId: tenantId,
-          entityType: collection,
-          entityId: id,
-          operation: 'upsert',
-          payload: payload,
-          schemaVersion: 1,
-          deviceId: deviceId,
-          executor: tx,
-        );
-    for (final deletion in _pendingSyncDeletes) {
+            String collection, String id, Map<String, dynamic> payload) async {
+      if (onlyEntityKeys != null &&
+          !(onlyEntityKeys[collection]?.contains(id) ?? false)) {
+        return;
+      }
+      await outbox.enqueue(
+        id: '$collection:$id',
+        tenantId: tenantId,
+        entityType: collection,
+        entityId: id,
+        operation: 'upsert',
+        payload: payload,
+        schemaVersion: 1,
+        deviceId: deviceId,
+        executor: tx,
+      );
+    }
+    if (onlyEntityKeys == null) for (final deletion in _pendingSyncDeletes) {
       await outbox.enqueue(
         id: 'delete:${deletion['collection']}:${deletion['id']}',
         tenantId: tenantId,
@@ -2633,8 +2641,10 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  Future<void> enqueueFullSyncSnapshotForRuntime(DatabaseExecutor tx) =>
-      _enqueueFullSyncSnapshot(tx);
+  Future<void> enqueueFullSyncSnapshotForRuntime(
+    DatabaseExecutor tx, {
+    Map<String, Set<String>>? onlyEntityKeys,
+  }) => _enqueueFullSyncSnapshot(tx, onlyEntityKeys: onlyEntityKeys);
 
   Future<void> _commitIncremental({
     Iterable<SaleRecord> newSales = const [],

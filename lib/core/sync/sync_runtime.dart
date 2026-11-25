@@ -12,6 +12,7 @@ import 'firestore_sync_transport.dart';
 import 'firestore_sync_pull.dart';
 import 'sync_hooks.dart';
 import 'safe_tenant_merge.dart';
+import 'sync_snapshot_diff.dart';
 
 class SyncRuntime {
   SyncRuntime._();
@@ -20,6 +21,7 @@ class SyncRuntime {
   SyncCoordinator? _coordinator;
   String? _tenantId;
   String? _syncPausedReason;
+  Map<String, Set<String>>? _startupSyncKeys;
 
   String? get syncPausedReason => _syncPausedReason;
 
@@ -49,6 +51,7 @@ class SyncRuntime {
         // Export relational source-of-truth locally, then compare before any
         // destructive import. Conflicting same-ID records pause sync intact.
         final local = await store.exportBackupDocuments();
+        _startupSyncKeys = localOnlySyncKeys(local, remote.documents);
         final merge = SafeTenantMerge.merge(local, remote.documents);
         if (!merge.safe) {
           _syncPausedReason =
@@ -88,9 +91,15 @@ class SyncRuntime {
     SyncHooks.onCommit = queueLocalSnapshot;
     await engine.outbox.recoverStaleProcessing();
     // Queue merged local+cloud snapshot only after reconciliation has succeeded.
-    if (!remote.hasData || await SqliteStore.instance.hasProtectedLocalData()) {
+    // Do not re-enqueue a complete cloud-backed tenant snapshot on every
+    // app launch. Existing Outbox events are drained; only local-only rows
+    // discovered by reconciliation are queued for initial upload.
+    if (!remote.hasData) {
       await queueLocalSnapshot();
+    } else if (_startupSyncKeys?.isNotEmpty == true) {
+      await queueLocalSnapshot(onlyEntityKeys: _startupSyncKeys);
     }
+    _startupSyncKeys = null;
     coordinator.start();
     unawaited(FirebaseUsageMeter.instance.recordScenario(
       'بدء المزامنة',
@@ -120,7 +129,9 @@ class SyncRuntime {
     return clean;
   }
 
-  Future<void> queueLocalSnapshot() async {
+  Future<void> queueLocalSnapshot({
+    Map<String, Set<String>>? onlyEntityKeys,
+  }) async {
     final tenantId = _tenantId;
     if (tenantId == null || tenantId.isEmpty) return;
     await SqliteStore.instance.runTransaction((tx) async {
@@ -129,7 +140,10 @@ class SyncRuntime {
       if (active.isEmpty || active.first['tenant_id'] != tenantId) {
         throw StateError('تم إيقاف المزامنة: المؤسسة النشطة لا تطابق الهدف.');
       }
-      await AppStore.instance.enqueueFullSyncSnapshotForRuntime(tx);
+      await AppStore.instance.enqueueFullSyncSnapshotForRuntime(
+        tx,
+        onlyEntityKeys: onlyEntityKeys,
+      );
     });
     unawaited(FirebaseUsageMeter.instance.recordScenario(
       'حفظ محلي وتجهيز Outbox',
@@ -143,6 +157,7 @@ class SyncRuntime {
     SyncHooks.onCommit = null;
     _tenantId = null;
     _syncPausedReason = null;
+    _startupSyncKeys = null;
     final coordinator = _coordinator;
     _coordinator = null;
     await coordinator?.dispose();
