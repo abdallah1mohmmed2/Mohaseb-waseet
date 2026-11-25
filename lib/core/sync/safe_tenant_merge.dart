@@ -71,12 +71,13 @@ class SafeTenantMerge {
   /// Stable key exceptions for relational tables whose SQLite primary key is
   /// represented by a natural key in exported JSON (not an `id` field).
   static String? _stableId(String documentKey, Map item) {
+    if (documentKey == 'fiscal_years') {
+      final year = item['year'];
+      return year == null ? null : '$year';
+    }
     final id = item['id'];
     if (id != null && '$id'.trim().isNotEmpty) return '$id';
     switch (documentKey) {
-      case 'fiscal_years':
-        final year = item['year'];
-        return year == null ? null : '$year';
       case 'app_settings':
         final key = item['key'];
         return key == null || '$key'.trim().isEmpty ? null : '$key';

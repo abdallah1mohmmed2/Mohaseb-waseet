@@ -160,6 +160,7 @@ class FirestoreSyncPull {
         stackTrace: error.stackTrace,
       );
     }
+    final settingRows = <Map<String, dynamic>>[];
     for (final document in settingsSnapshot.docs) {
       hasData = true;
       if (document.id == 'app_control') continue;
@@ -167,9 +168,15 @@ class FirestoreSyncPull {
       if (data['deleted'] == true) continue;
       final value = data['value'];
       if (value == null) continue;
+      final safeValue = _jsonSafe(value);
       result[document.id] =
-          value is String ? value : jsonEncode(_jsonSafe(value));
+          value is String ? value : jsonEncode(safeValue);
+      settingRows.add({'key': document.id, 'value': safeValue});
     }
+    // The local relational app_settings table is exported as a keyed row list.
+    // Mirror that shape from Firestore so cloud-only settings are not lost
+    // when reconciliation rebuilds relational tables.
+    result['app_settings'] = jsonEncode(settingRows);
 
     return FirestorePullResult(documents: result, hasData: hasData);
   }
