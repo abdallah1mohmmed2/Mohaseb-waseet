@@ -10,7 +10,7 @@ class SafeMergeResult {
 /// Merges snapshots conservatively. UI-only preferences may prefer local values,
 /// but financial rows remain fail-closed when the same stable ID has divergent
 /// accounting content. Canonicalization ignores harmless numeric/date encoding
-/// differences between SQLite JSON and Firestore JSON.
+/// differences and Firestore server metadata.
 class SafeTenantMerge {
   static SafeMergeResult merge(
     Map<String, String> local,
@@ -61,10 +61,12 @@ class SafeTenantMerge {
           continue;
         }
         final normalized = Map<String, dynamic>.from(item);
-        if (rows.containsKey(id) &&
-            _canonical(rows[id]) != _canonical(normalized)) {
-          if (key == 'app_settings') continue; // local keyed preferences win
-          conflicts.add('$key/$id');
+        if (rows.containsKey(id)) {
+          if (_canonical(rows[id]) != _canonical(normalized)) {
+            if (key == 'app_settings') continue; // local keyed preferences win
+            conflicts.add('$key/$id');
+          }
+          // Equivalent duplicate: keep first/local row; avoid cloud metadata.
         } else {
           rows[id] = normalized;
         }
@@ -98,7 +100,10 @@ class SafeTenantMerge {
 
   static dynamic _canonicalValue(dynamic value) {
     if (value is Map) {
-      final keys = value.keys.map((k) => '$k').toList()..sort();
+      // Server-only timestamp and sync metadata are not user record content.
+      final keys = value.keys.map((k) => '$k')
+          .where((key) => key != 'serverReceivedAt' && key != '_sync')
+          .toList()..sort();
       return {for (final key in keys) key: _canonicalValue(value[key])};
     }
     if (value is List) return value.map(_canonicalValue).toList();

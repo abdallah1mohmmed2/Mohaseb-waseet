@@ -62,6 +62,35 @@ void main() {
       expect(result.conflicts, contains('sales/old'));
     });
 
+    test('ignores Firestore server metadata for matching admin, box and cash movement', () {
+      final local = {
+        'advanced_users': jsonEncode([{'id': 'USR-ADMIN', 'name': 'Admin', 'role': 'Administrator', 'active': true}]),
+        'cash_boxes': jsonEncode([{'id': 'BOX-MAIN', 'name': 'Main', 'openingBalance': 500, 'active': true}]),
+        'cash_movements': jsonEncode([{'id': 'CASH-1790200454796021', 'cashBoxId': 'BOX-MAIN', 'type': 'in', 'amount': 100, 'partyId': '', 'reference': '', 'description': 'test', 'createdAt': '2026-11-25T20:00:00Z', 'kind': 'cash'}]),
+      };
+      final cloud = {
+        'advanced_users': jsonEncode([{'id': 'USR-ADMIN', 'name': 'Admin', 'role': 'Administrator', 'active': true, 'serverReceivedAt': '2026-11-25T20:01:00Z'}]),
+        'cash_boxes': jsonEncode([{'id': 'BOX-MAIN', 'name': 'Main', 'openingBalance': 500.0, 'active': true, 'serverReceivedAt': '2026-11-25T20:01:00Z'}]),
+        'cash_movements': jsonEncode([{'id': 'CASH-1790200454796021', 'cashBoxId': 'BOX-MAIN', 'type': 'in', 'amount': 100.0, 'partyId': '', 'reference': '', 'description': 'test', 'createdAt': '2026-11-25T23:00:00+03:00', 'kind': 'cash', 'serverReceivedAt': '2026-11-25T20:01:00Z'}]),
+      };
+      final result = SafeTenantMerge.merge(local, cloud);
+      expect(result.safe, isTrue, reason: 'serverReceivedAt is transport metadata');
+      for (final key in local.keys) {
+        final rows = jsonDecode(result.documents[key]!) as List;
+        expect(rows, hasLength(1));
+        expect(rows.single['serverReceivedAt'], isNull);
+      }
+    });
+
+    test('still flags actual cash movement differences despite server metadata', () {
+      final result = SafeTenantMerge.merge(
+        {'cash_movements': jsonEncode([{'id': 'CASH-1790515368285913', 'amount': 120, 'type': 'in'}])},
+        {'cash_movements': jsonEncode([{'id': 'CASH-1790515368285913', 'amount': 150, 'type': 'in', 'serverReceivedAt': '2026-11-25T20:00:00Z'}])},
+      );
+      expect(result.safe, isFalse);
+      expect(result.conflicts, contains('cash_movements/CASH-1790515368285913'));
+    });
+
     test('local appearance preferences win without blocking sync', () {
       final result = SafeTenantMerge.merge(
         {'accentColorValue': jsonEncode('#123456'), 'app_settings': jsonEncode([
