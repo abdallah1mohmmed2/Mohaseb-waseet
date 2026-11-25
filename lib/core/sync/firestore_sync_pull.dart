@@ -8,10 +8,15 @@ import 'firestore_instance.dart';
 import 'firebase_usage_meter.dart';
 
 class FirestorePullResult {
-  const FirestorePullResult({required this.documents, required this.hasData});
+  const FirestorePullResult({
+    required this.documents,
+    required this.hasData,
+    required this.nextCursor,
+  });
 
   final Map<String, String> documents;
   final bool hasData;
+  final String nextCursor;
 }
 
 /// يقرأ النسخة السحابية الكاملة للمؤسسة. القراءة الكاملة مقصودة عند تشغيل
@@ -46,20 +51,28 @@ class FirestoreSyncPull {
     'opening_balances': 'opening_balances',
   };
 
-  Future<FirestorePullResult> download(String tenantId) async {
+  Future<FirestorePullResult> download(String tenantId, {String cursor = ''}) async {
     if (auth.currentUser == null) {
       throw StateError('يجب تسجيل الدخول قبل قراءة النسخة السحابية');
     }
     final root = firestore.collection('tenants').doc(tenantId);
     final result = <String, String>{};
-    var hasData = false;
+    var hasData = cursor.isNotEmpty;
+    var nextCursor = cursor;
+    final parsedCursor = DateTime.tryParse(cursor)?.toUtc();
+    final cursorTimestamp = parsedCursor == null
+        ? null
+        : Timestamp.fromDate(parsedCursor);
 
     for (final entry in _collections.entries) {
       final watch = Stopwatch()..start();
       late QuerySnapshot<Map<String, dynamic>> snapshot;
       try {
-        snapshot = await root
-            .collection(entry.key)
+        final collection = root.collection(entry.key);
+        snapshot = await (cursorTimestamp == null
+                ? collection
+                : collection.where('serverReceivedAt',
+                    isGreaterThanOrEqualTo: cursorTimestamp))
             .get(const GetOptions(source: Source.server));
         watch.stop();
         unawaited(FirebaseUsageMeter.instance.record(
@@ -102,6 +115,15 @@ class FirestoreSyncPull {
         // brand-new empty tenant; do not resurrect deleted local records.
         hasData = true;
         final data = Map<String, dynamic>.from(doc.data());
+        final receivedAt = data['serverReceivedAt'];
+        if (receivedAt is Timestamp) {
+          final value = receivedAt.toDate().toUtc().toIso8601String();
+          final parsed = DateTime.parse(value);
+          if (nextCursor.isEmpty ||
+              parsed.isAfter(DateTime.parse(nextCursor))) {
+            nextCursor = value;
+          }
+        }
         // Keep tombstones through reconciliation. A stale local live row with
         // the same ID must conflict rather than be silently resurrected.
         data.remove('_sync');
@@ -182,7 +204,11 @@ class FirestoreSyncPull {
     // when reconciliation rebuilds relational tables.
     result['app_settings'] = jsonEncode(settingRows);
 
-    return FirestorePullResult(documents: result, hasData: hasData);
+    return FirestorePullResult(
+      documents: result,
+      hasData: hasData,
+      nextCursor: nextCursor,
+    );
   }
 
   String _encodeRows(List<Map<String, dynamic>> rows) {

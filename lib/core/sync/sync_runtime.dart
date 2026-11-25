@@ -13,6 +13,7 @@ import 'firestore_sync_pull.dart';
 import 'sync_hooks.dart';
 import 'safe_tenant_merge.dart';
 import 'sync_snapshot_diff.dart';
+import 'package:sqflite/sqflite.dart';
 
 class SyncRuntime {
   SyncRuntime._();
@@ -44,7 +45,14 @@ class SyncRuntime {
         return;
       }
     }
-    final remote = await FirestoreSyncPull().download(tenantId);
+    final db = await store.database;
+    final cursorRows = await db.query('sync_state',
+        columns: ['last_pulled_cursor'], where: 'tenant_id = ?',
+        whereArgs: [tenantId], limit: 1);
+    final cursor = cursorRows.isEmpty
+        ? ''
+        : '${cursorRows.first['last_pulled_cursor'] ?? ''}';
+    final remote = await FirestoreSyncPull().download(tenantId, cursor: cursor);
     if (remote.hasData) {
       final store = SqliteStore.instance;
       if (await store.hasProtectedLocalData()) {
@@ -100,6 +108,16 @@ class SyncRuntime {
       await queueLocalSnapshot(onlyEntityKeys: _startupSyncKeys);
     }
     _startupSyncKeys = null;
+    // Save the cursor only after successful reconciliation/import. The next
+    // launch reads only documents changed since this server timestamp.
+    if (remote.nextCursor.isNotEmpty) {
+      await db.insert('sync_state', {
+        'tenant_id': tenantId,
+        'last_pulled_cursor': remote.nextCursor,
+        'last_success_at': DateTime.now().toUtc().toIso8601String(),
+        'schema_version': 1,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
     coordinator.start();
     unawaited(FirebaseUsageMeter.instance.recordScenario(
       'بدء المزامنة',
