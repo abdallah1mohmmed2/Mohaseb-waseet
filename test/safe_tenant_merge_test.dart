@@ -53,6 +53,15 @@ void main() {
       expect(jsonDecode(result.documents['app_settings']!), hasLength(2));
     });
 
+    test('cloud tombstone conflicts with stale local row to prevent resurrection', () {
+      final result = SafeTenantMerge.merge(
+        {'sales': jsonEncode([{'id': 'old', 'amount': 4}])},
+        {'sales': jsonEncode([{'id': 'old', 'deleted': true}])},
+      );
+      expect(result.safe, isFalse);
+      expect(result.conflicts, contains('sales/old'));
+    });
+
     test('flags changed scalar settings', () {
       final result = SafeTenantMerge.merge(
         {'setting': jsonEncode({'value': 1})},

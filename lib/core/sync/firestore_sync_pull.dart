@@ -170,7 +170,7 @@ class FirestoreSyncPull {
       if (value == null && !deleted) continue;
       final safeValue = deleted ? null : _jsonSafe(value);
       if (deleted) {
-        result[document.id] = jsonEncode({'deleted': true});
+        result[document.id] = jsonEncode({'_tenantSyncTombstone': true});
         settingRows.add({'key': document.id, 'deleted': true});
       } else {
         result[document.id] = value is String ? value : jsonEncode(safeValue);

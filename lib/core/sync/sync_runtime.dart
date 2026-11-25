@@ -109,7 +109,7 @@ class SyncRuntime {
         if (decoded is List) {
           clean[entry.key] = jsonEncode(decoded.where((row) =>
               row is! Map || row['deleted'] != true).toList());
-        } else if (decoded is Map && decoded['deleted'] == true) {
+        } else if (decoded is Map && decoded['_tenantSyncTombstone'] == true) {
           clean.remove(entry.key);
         }
       } catch (_) {
