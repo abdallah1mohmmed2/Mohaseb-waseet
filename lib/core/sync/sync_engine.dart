@@ -122,6 +122,7 @@ class SyncOutboxRepository {
     required int schemaVersion,
     required String deviceId,
     DatabaseExecutor? executor,
+    bool forcePending = false,
   }) async {
     final db = executor ?? await store.database;
     final payloadJson = _canonicalJson(payload);
@@ -141,7 +142,7 @@ class SyncOutboxRepository {
           row['operation'] == operation &&
           row['schema_version'] == schemaVersion &&
           row['device_id'] == deviceId;
-      if (samePayload && sameIdentity) {
+      if (samePayload && sameIdentity && !forcePending) {
         // Avoid resetting pending/failed/processing/synced records on every
         // full local snapshot. Synced identical rows are never re-uploaded.
         return;

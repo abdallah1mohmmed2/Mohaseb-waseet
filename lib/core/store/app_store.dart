@@ -2477,6 +2477,7 @@ class AppStore extends ChangeNotifier {
         schemaVersion: 1,
         deviceId: deviceId,
         executor: tx,
+        forcePending: onlyEntityKeys != null,
       );
     }
     if (onlyEntityKeys == null) for (final deletion in _pendingSyncDeletes) {

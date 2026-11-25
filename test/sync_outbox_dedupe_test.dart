@@ -82,4 +82,22 @@ void main() {
     expect(row['payload_json'], contains('125'));
     expect(row['attempts'], 0);
   });
+  test('explicit startup repair requeues a same-payload missing cloud record', () async {
+    final repository = SyncOutboxRepository(SqliteStore.instance);
+    final db = await SqliteStore.instance.database;
+    final payload = {'id': 'SALE-MISSING', 'amount': 10};
+    Future<void> enqueue({bool force = false}) => repository.enqueue(
+      id: 'sales:SALE-MISSING', tenantId: 'tenant-1', entityType: 'sales',
+      entityId: 'SALE-MISSING', operation: 'upsert', payload: payload,
+      schemaVersion: 1, deviceId: 'device-1', forcePending: force,
+    );
+    await enqueue();
+    await db.update('sync_outbox', {'status': 'synced'},
+        where: 'id = ?', whereArgs: ['sales:SALE-MISSING']);
+    await enqueue(force: true);
+    final row = (await db.query('sync_outbox', where: 'id = ?',
+        whereArgs: ['sales:SALE-MISSING'])).single;
+    expect(row['status'], 'pending');
+  });
+
 }
