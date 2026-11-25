@@ -79,7 +79,9 @@ class FirestoreSyncPull {
           scenario: 'بدء الجلسة',
           collectionName: entry.key,
           operation: 'Query',
-          reason: 'سحب كامل لبيانات المؤسسة',
+          reason: cursorTimestamp == null
+              ? 'سحب كامل لبيانات المؤسسة (تهيئة أولية)'
+              : 'سحب تغييرات المؤسسة منذ آخر مؤشر',
           sdkCalls: 1,
           queryCount: 1,
           documentsRead: snapshot.docs.length,
@@ -127,6 +129,8 @@ class FirestoreSyncPull {
         // Keep tombstones through reconciliation. A stale local live row with
         // the same ID must conflict rather than be silently resurrected.
         data.remove('_sync');
+        // serverReceivedAt is cursor metadata, not accounting payload.
+        data.remove('serverReceivedAt');
         data['id'] ??= doc.id;
         rows.add(data);
       }
