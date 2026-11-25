@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mohaseb_waseet/core/sync/safe_tenant_merge.dart';
+import 'package:market_accounting/core/sync/safe_tenant_merge.dart';
 
 void main() {
   group('SafeTenantMerge', () {
