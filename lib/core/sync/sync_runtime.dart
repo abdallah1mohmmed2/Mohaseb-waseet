@@ -10,6 +10,7 @@ import 'firebase_usage_meter.dart';
 import 'firestore_sync_transport.dart';
 import 'firestore_sync_pull.dart';
 import 'sync_hooks.dart';
+import 'safe_tenant_merge.dart';
 
 class SyncRuntime {
   SyncRuntime._();
@@ -22,29 +23,36 @@ class SyncRuntime {
   String? get syncPausedReason => _syncPausedReason;
 
   Future<void> configureAndStart(String tenantId) async {
-    // Prevent callbacks from the previous tenant while switching databases.
     await dispose();
-    // Always reload from the SELECTED tenant DB, even if the cloud is empty.
     await AppStore.instance.reloadFromStorage();
     await LedgerStore.instance.reloadFromStorage();
     await AdvancedStore.instance.reloadFromStorage();
 
-    // Pull before ANY outgoing writes. An existing tenant database is never
-    // replaced by a partial cloud snapshot: bootstrap enforces this atomically.
     final remote = await FirestoreSyncPull().download(tenantId);
     if (remote.hasData) {
-      if (await SqliteStore.instance.hasProtectedLocalData()) {
-        // Keep both copies intact. Login continues in local mode, but outgoing
-        // writes stay disabled until an explicit conflict-aware merge exists.
-        _syncPausedReason =
-            'توجد بيانات محلية وبيانات سحابية لهذه المؤسسة. تم فتح البيانات المحلية دون مزامنة لحماية السجلات من الاستبدال. يلزم إجراء مطابقة آمنة قبل استئناف المزامنة.';
-        return;
+      final store = SqliteStore.instance;
+      if (await store.hasProtectedLocalData()) {
+        // Export relational source-of-truth locally, then compare before any
+        // destructive import. Conflicting same-ID records pause sync intact.
+        final local = await store.exportBackupDocuments();
+        final merge = SafeTenantMerge.merge(local, remote.documents);
+        if (!merge.safe) {
+          _syncPausedReason =
+              'تعذر الدمج الآمن: توجد سجلات متعارضة بنفس المعرف. '
+              'تم الاحتفاظ بالبيانات المحلية كما هي وإيقاف المزامنة. '
+              'المتعارض: ${merge.conflicts.take(8).join('، ')}';
+          return;
+        }
+        await store.importDocuments(merge.documents);
+        await AppStore.instance.reloadFromStorage();
+        await LedgerStore.instance.reloadFromStorage();
+        await AdvancedStore.instance.reloadFromStorage();
+      } else {
+        await store.importCloudBootstrapDocuments(remote.documents);
+        await AppStore.instance.reloadFromStorage();
+        await LedgerStore.instance.reloadFromStorage();
+        await AdvancedStore.instance.reloadFromStorage();
       }
-      await SqliteStore.instance.importCloudBootstrapDocuments(
-          remote.documents);
-      await AppStore.instance.reloadFromStorage();
-      await LedgerStore.instance.reloadFromStorage();
-      await AdvancedStore.instance.reloadFromStorage();
     }
 
     final engine = SyncEngine(
@@ -56,16 +64,14 @@ class SyncRuntime {
     _coordinator = coordinator;
     SyncHooks.onCommit = queueLocalSnapshot;
     await engine.outbox.recoverStaleProcessing();
-    // A downloaded remote already has authoritative records. Re-queueing
-    // every local record on startup could overwrite a newer remote version
-    // or resurrect records deleted on another device.
-    if (!remote.hasData) {
+    // Queue merged local+cloud snapshot only after reconciliation has succeeded.
+    if (!remote.hasData || await SqliteStore.instance.hasProtectedLocalData()) {
       await queueLocalSnapshot();
     }
     coordinator.start();
     unawaited(FirebaseUsageMeter.instance.recordScenario(
       'بدء المزامنة',
-      reason: 'بدء جلسة المؤسسة بعد فحص الحماية',
+      reason: 'بدء جلسة المؤسسة بعد فحص الحماية والمطابقة',
     ));
     await coordinator.runNow();
   }
