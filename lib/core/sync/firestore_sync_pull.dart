@@ -102,9 +102,9 @@ class FirestoreSyncPull {
         // brand-new empty tenant; do not resurrect deleted local records.
         hasData = true;
         final data = Map<String, dynamic>.from(doc.data());
-        if (data['deleted'] == true) continue;
+        // Keep tombstones through reconciliation. A stale local live row with
+        // the same ID must conflict rather than be silently resurrected.
         data.remove('_sync');
-        data.remove('deleted');
         data['id'] ??= doc.id;
         rows.add(data);
       }
@@ -165,13 +165,17 @@ class FirestoreSyncPull {
       hasData = true;
       if (document.id == 'app_control') continue;
       final data = document.data();
-      if (data['deleted'] == true) continue;
+      final deleted = data['deleted'] == true;
       final value = data['value'];
-      if (value == null) continue;
-      final safeValue = _jsonSafe(value);
-      result[document.id] =
-          value is String ? value : jsonEncode(safeValue);
-      settingRows.add({'key': document.id, 'value': safeValue});
+      if (value == null && !deleted) continue;
+      final safeValue = deleted ? null : _jsonSafe(value);
+      if (deleted) {
+        result[document.id] = jsonEncode({'deleted': true});
+        settingRows.add({'key': document.id, 'deleted': true});
+      } else {
+        result[document.id] = value is String ? value : jsonEncode(safeValue);
+        settingRows.add({'key': document.id, 'value': safeValue});
+      }
     }
     // The local relational app_settings table is exported as a keyed row list.
     // Mirror that shape from Firestore so cloud-only settings are not lost

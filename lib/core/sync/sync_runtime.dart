@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import '../advanced/advanced_store.dart';
 import '../ledger/ledger_store.dart';
@@ -65,12 +66,12 @@ class SyncRuntime {
               'تم إيقاف الدمج لأن النسخة الاحتياطية قبل الدمج لم تنجح: $error';
           return;
         }
-        await store.importDocuments(merge.documents);
+        await store.importDocuments(_withoutTombstones(merge.documents));
         await AppStore.instance.reloadFromStorage();
         await LedgerStore.instance.reloadFromStorage();
         await AdvancedStore.instance.reloadFromStorage();
       } else {
-        await store.importCloudBootstrapDocuments(remote.documents);
+        await store.importCloudBootstrapDocuments(_withoutTombstones(remote.documents));
         await AppStore.instance.reloadFromStorage();
         await LedgerStore.instance.reloadFromStorage();
         await AdvancedStore.instance.reloadFromStorage();
@@ -96,6 +97,27 @@ class SyncRuntime {
       reason: 'بدء جلسة المؤسسة بعد فحص الحماية والمطابقة',
     ));
     await coordinator.runNow();
+  }
+
+  /// Remove remote delete markers only after reconciliation has checked for
+  /// same-ID live records. Conflicts stop the import before this step.
+  Map<String, String> _withoutTombstones(Map<String, String> documents) {
+    final clean = Map<String, String>.from(documents);
+    for (final entry in clean.entries.toList()) {
+      try {
+        final decoded = jsonDecode(entry.value);
+        if (decoded is List) {
+          clean[entry.key] = jsonEncode(decoded.where((row) =>
+              row is! Map || row['deleted'] != true).toList());
+        } else if (decoded is Map && decoded['deleted'] == true) {
+          clean.remove(entry.key);
+        }
+      } catch (_) {
+        // Preserve malformed/non-JSON document bytes; import validation will
+        // fail atomically rather than dropping content here.
+      }
+    }
+    return clean;
   }
 
   Future<void> queueLocalSnapshot() async {
