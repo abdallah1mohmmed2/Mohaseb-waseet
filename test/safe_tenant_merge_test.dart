@@ -62,7 +62,43 @@ void main() {
       expect(result.conflicts, contains('sales/old'));
     });
 
-    test('flags changed scalar settings', () {
+    test('local appearance preferences win without blocking sync', () {
+      final result = SafeTenantMerge.merge(
+        {'accentColorValue': jsonEncode('#123456'), 'app_settings': jsonEncode([
+          {'key': 'accentColorValue', 'value': '#123456'}, {'key': 'themePreset', 'value': 'dark'}])},
+        {'accentColorValue': jsonEncode('#abcdef'), 'app_settings': jsonEncode([
+          {'key': 'accentColorValue', 'value': '#abcdef'}, {'key': 'themePreset', 'value': 'light'},
+          {'key': 'currency', 'value': 'YER'}])},
+      );
+      expect(result.safe, isTrue);
+      expect(jsonDecode(result.documents['accentColorValue']!), '#123456');
+      final settings = jsonDecode(result.documents['app_settings']!) as List;
+      expect(settings.firstWhere((row) => row['key'] == 'accentColorValue')['value'], '#123456');
+      expect(settings.firstWhere((row) => row['key'] == 'themePreset')['value'], 'dark');
+      expect(settings.any((row) => row['key'] == 'currency'), isTrue);
+    });
+
+    test('normalizes numeric and timestamp serialization on duplicate cash movement', () {
+      final result = SafeTenantMerge.merge(
+        {'cash_movements': jsonEncode([{'id': 'CASH-1790200454796021', 'amount': 100, 'createdAt': '2026-11-25T20:00:00Z'}])},
+        {'cash_movements': jsonEncode([{'id': 'CASH-1790200454796021', 'amount': 100.0, 'createdAt': '2026-11-25T23:00:00+03:00'}])},
+      );
+      expect(result.safe, isTrue);
+      expect(jsonDecode(result.documents['cash_movements']!), hasLength(1));
+    });
+
+
+    test('still blocks duplicate cash movement ID with different amount', () {
+      final result = SafeTenantMerge.merge(
+        {'cash_movements': jsonEncode([{'id': 'CASH-1790515368285913', 'amount': 120}])},
+        {'cash_movements': jsonEncode([{'id': 'CASH-1790515368285913', 'amount': 150}])},
+      );
+      expect(result.safe, isFalse);
+      expect(result.conflicts, contains('cash_movements/CASH-1790515368285913'));
+    });
+
+
+    test('flags changed non-preference scalar documents', () {
       final result = SafeTenantMerge.merge(
         {'setting': jsonEncode({'value': 1})},
         {'setting': jsonEncode({'value': 2})},

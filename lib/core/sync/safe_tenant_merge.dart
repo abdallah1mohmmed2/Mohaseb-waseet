@@ -7,9 +7,10 @@ class SafeMergeResult {
   bool get safe => conflicts.isEmpty;
 }
 
-/// Merges document snapshots conservatively: list rows are unioned by stable ID.
-/// Same-ID rows must be byte-structure equivalent after canonicalization;
-/// divergent values are reported rather than overwritten.
+/// Merges snapshots conservatively. UI-only preferences may prefer local values,
+/// but financial rows remain fail-closed when the same stable ID has divergent
+/// accounting content. Canonicalization ignores harmless numeric/date encoding
+/// differences between SQLite JSON and Firestore JSON.
 class SafeTenantMerge {
   static SafeMergeResult merge(
     Map<String, String> local,
@@ -24,7 +25,10 @@ class SafeTenantMerge {
       if (c == null) { merged[key] = l; continue; }
       try {
         final lv = jsonDecode(l), cv = jsonDecode(c);
-        if (lv is List && cv is List) {
+        if (_isUiPreferenceDocument(key)) {
+          // Appearance settings are non-accounting; keep local and continue.
+          merged[key] = jsonEncode(lv);
+        } else if (lv is List && cv is List) {
           final result = _mergeRows(key, lv, cv);
           if (result.conflicts.isNotEmpty) conflicts.addAll(result.conflicts);
           merged[key] = jsonEncode(result.rows);
@@ -59,6 +63,7 @@ class SafeTenantMerge {
         final normalized = Map<String, dynamic>.from(item);
         if (rows.containsKey(id) &&
             _canonical(rows[id]) != _canonical(normalized)) {
+          if (key == 'app_settings') continue; // local keyed preferences win
           conflicts.add('$key/$id');
         } else {
           rows[id] = normalized;
@@ -85,13 +90,11 @@ class SafeTenantMerge {
     }
   }
 
-  static String _canonical(dynamic value) {
-    if (value is Map) {
-      final keys = value.keys.map((k) => '$k').toList()..sort();
-      return jsonEncode({for (final key in keys) key: _canonicalValue(value[key])});
-    }
-    return jsonEncode(_canonicalValue(value));
-  }
+  static bool _isUiPreferenceDocument(String key) =>
+      const {'accentColorValue', 'themePreset', 'app_settings/accentColorValue',
+        'app_settings/themePreset'}.contains(key);
+
+  static String _canonical(dynamic value) => jsonEncode(_canonicalValue(value));
 
   static dynamic _canonicalValue(dynamic value) {
     if (value is Map) {
@@ -99,6 +102,13 @@ class SafeTenantMerge {
       return {for (final key in keys) key: _canonicalValue(value[key])};
     }
     if (value is List) return value.map(_canonicalValue).toList();
+    if (value is num) return value == value.round() ? value.round() : value.toDouble();
+    if (value is String && RegExp(r'^\\d{4}-\\d{2}-\\d{2}(?:[Tt ].*)?
+}
+).hasMatch(value)) {
+      final parsed = DateTime.tryParse(value);
+      if (parsed != null) return parsed.toUtc().toIso8601String();
+    }
     return value;
   }
 }
