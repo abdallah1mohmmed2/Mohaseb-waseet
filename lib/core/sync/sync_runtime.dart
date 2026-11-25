@@ -23,10 +23,34 @@ class SyncRuntime {
   String? _tenantId;
   String? _syncPausedReason;
   Map<String, Set<String>>? _startupSyncKeys;
+  Future<void>? _configureInFlight;
+  String? _configuringTenantId;
 
   String? get syncPausedReason => _syncPausedReason;
 
-  Future<void> configureAndStart(String tenantId) async {
+  /// Makes startup idempotent within this process. A recreated gate or duplicate
+  /// startup callback must not tear down a healthy coordinator and pull again.
+  Future<void> configureAndStart(String tenantId) {
+    if (_tenantId == tenantId && _coordinator != null) {
+      return Future<void>.value();
+    }
+    final inFlight = _configureInFlight;
+    if (inFlight != null) {
+      if (_configuringTenantId == tenantId) return inFlight;
+      return inFlight.then((_) => configureAndStart(tenantId));
+    }
+    _configuringTenantId = tenantId;
+    final startup = _configureTenantAndStart(tenantId);
+    _configureInFlight = startup;
+    return startup.whenComplete(() {
+      if (identical(_configureInFlight, startup)) {
+        _configureInFlight = null;
+        _configuringTenantId = null;
+      }
+    });
+  }
+
+  Future<void> _configureTenantAndStart(String tenantId) async {
     await dispose();
     await AppStore.instance.reloadFromStorage();
     await LedgerStore.instance.reloadFromStorage();
