@@ -208,6 +208,15 @@ class FirestoreSyncPull {
     // when reconciliation rebuilds relational tables.
     result['app_settings'] = jsonEncode(settingRows);
 
+    // Legacy documents may not have serverReceivedAt. Checkpoint the first
+    // full pull so we don't repeat the entire scan at every app startup.
+    // Keep a short overlap for device-clock skew; stable-ID merge is idempotent.
+    if (cursorTimestamp == null) {
+      nextCursor = DateTime.now()
+          .toUtc()
+          .subtract(const Duration(minutes: 2))
+          .toIso8601String();
+    }
     return FirestorePullResult(
       documents: result,
       hasData: hasData,
