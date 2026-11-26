@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/sync/firebase_connectivity_diagnostics.dart';
 import '../../../core/sync/firestore_instance.dart';
@@ -73,7 +74,37 @@ class _TenantGateState extends State<TenantGate> {
     });
   }
 
-  Future<bool> _readMembership(String tenantId, User user) async {
+  static const _verificationCacheTtl = Duration(minutes: 15);
+
+  Future<Map<String, dynamic>?> _readFreshCache(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(key);
+    if (raw == null) return null;
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final verifiedAt = DateTime.tryParse('${decoded['verifiedAt'] ?? ''}');
+      if (verifiedAt == null || DateTime.now().toUtc().difference(verifiedAt.toUtc()) > _verificationCacheTtl) {
+        await prefs.remove(key);
+        return null;
+      }
+      return decoded;
+    } catch (_) {
+      await prefs.remove(key);
+      return null;
+    }
+  }
+
+  Future<void> _storeVerificationCache(String key, Map<String, dynamic> values) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(key, jsonEncode({...values, 'verifiedAt': DateTime.now().toUtc().toIso8601String()}));
+  }
+
+  Future<bool> _readMembership(String tenantId, User user, {bool allowFreshCache = false}) async {
+    final cacheKey = 'tenant_gate.membership.${user.uid}.$tenantId';
+    if (allowFreshCache) {
+      final cached = await _readFreshCache(cacheKey);
+      if (cached != null && cached['active'] is bool) return cached['active'] as bool;
+    }
     try {
       // Refresh the ID token before the first protected read. This avoids
       // evaluating Firestore rules with a stale session after account switch.
@@ -99,7 +130,9 @@ class _TenantGateState extends State<TenantGate> {
           source: snapshot.metadata.isFromCache ? 'Cache' : 'Server',
           durationMs: watch.elapsedMilliseconds,
         ));
-        return snapshot.exists && snapshot.data()?['active'] == true;
+        final active = snapshot.exists && snapshot.data()?['active'] == true;
+        await _storeVerificationCache(cacheKey, {'active': active});
+        return active;
       } on FirebaseException catch (error) {
         watch.stop();
         unawaited(FirebaseUsageMeter.instance.record(
@@ -152,7 +185,10 @@ class _TenantGateState extends State<TenantGate> {
           success: response.statusCode == 200,
           errorCode: response.statusCode == 200 ? '' : 'http-${response.statusCode}',
         ));
-        if (response.statusCode == 404) return false;
+        if (response.statusCode == 404) {
+          await _storeVerificationCache(cacheKey, {'active': false});
+          return false;
+        }
         if (response.statusCode == 403) {
           throw StateError('رفضت قواعد Firestore قراءة العضوية (HTTP 403)');
         }
@@ -162,15 +198,28 @@ class _TenantGateState extends State<TenantGate> {
         }
         final json = jsonDecode(body) as Map<String, dynamic>;
         final fields = json['fields'] as Map<String, dynamic>?;
-        return (fields?['active'] as Map<String, dynamic>?)?['booleanValue'] ==
-            true;
+        final active = (fields?['active'] as Map<String, dynamic>?)?['booleanValue'] == true;
+        await _storeVerificationCache(cacheKey, {'active': active});
+        return active;
       } finally {
         client.close(force: true);
       }
     }
   }
 
-  Future<void> _checkRemoteAccess(String tenantId) async {
+  Future<void> _checkRemoteAccess(String tenantId, {bool allowFreshCache = false}) async {
+    final user = FirebaseAuth.instance.currentUser;
+    final cacheKey = 'tenant_gate.app_control.${user?.uid ?? 'unknown'}.$tenantId';
+    if (allowFreshCache) {
+      final cached = await _readFreshCache(cacheKey);
+      if (cached != null) {
+        if (cached['enabled'] == false) {
+          final message = '${cached['message'] ?? 'تم إيقاف الوصول إلى التطبيق مؤقتًا'}'.trim();
+          throw StateError(message.isEmpty ? 'تم إيقاف الوصول إلى التطبيق مؤقتًا' : message);
+        }
+        return;
+      }
+    }
     final watch = Stopwatch()..start();
     late DocumentSnapshot<Map<String, dynamic>> snapshot;
     try {
@@ -205,11 +254,11 @@ class _TenantGateState extends State<TenantGate> {
       ));
       rethrow;
     }
-    if (!snapshot.exists) return;
-    final data = snapshot.data() ?? <String, dynamic>{};
-    if (data['enabled'] == false) {
-      final message =
-          '${data['message'] ?? 'تم إيقاف الوصول إلى التطبيق مؤقتًا'}'.trim();
+    final data = snapshot.exists ? (snapshot.data() ?? <String, dynamic>{}) : <String, dynamic>{};
+    final enabled = data['enabled'] != false;
+    final message = '${data['message'] ?? 'تم إيقاف الوصول إلى التطبيق مؤقتًا'}'.trim();
+    await _storeVerificationCache(cacheKey, {'enabled': enabled, 'message': message});
+    if (!enabled) {
       throw StateError(
           message.isEmpty ? 'تم إيقاف الوصول إلى التطبيق مؤقتًا' : message);
     }
@@ -235,7 +284,7 @@ class _TenantGateState extends State<TenantGate> {
       final access = TenantAccessService();
       superAdmin = await access.isSuperAdmin();
       if (!superAdmin) {
-        final boundTenantId = await access.boundTenantId();
+        final boundTenantId = await access.boundTenantId(allowFreshCache: silent);
         if (boundTenantId != null && boundTenantId != id) {
           id = boundTenantId;
           _tenantId.text = boundTenantId;
@@ -245,12 +294,12 @@ class _TenantGateState extends State<TenantGate> {
         throw const FormatException('أدخل معرف المؤسسة واسمها');
       }
       stage = 'قراءة عضوية المؤسسة';
-      final membershipActive = superAdmin || await _readMembership(id, user);
+      final membershipActive = superAdmin || await _readMembership(id, user, allowFreshCache: silent);
       if (!membershipActive) {
         throw StateError('لا توجد عضوية نشطة لهذا المستخدم في المؤسسة');
       }
       stage = 'فحص إعدادات الوصول للمؤسسة';
-      await _checkRemoteAccess(id);
+      await _checkRemoteAccess(id, allowFreshCache: silent);
       await TenantContext().select(tenantId: id, tenantName: name);
       stage = 'بدء مزامنة بيانات المؤسسة';
       await SyncRuntime.instance.configureAndStart(id);

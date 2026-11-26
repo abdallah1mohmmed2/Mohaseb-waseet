@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'firestore_instance.dart';
 import 'tenant_context.dart';
@@ -76,9 +78,29 @@ class TenantAccessService {
   /// Returns the institution explicitly assigned to this user, when the
   /// central user profile has been provisioned. A missing profile is kept as
   /// a compatibility fallback for existing installations.
-  Future<String?> boundTenantId() async {
+  Future<String?> boundTenantId({bool allowFreshCache = false}) async {
     final user = auth.currentUser;
     if (user == null) return null;
+    const ttl = Duration(minutes: 15);
+    final cacheKey = 'tenant_access.bound_tenant.${user.uid}';
+    if (allowFreshCache) {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(cacheKey);
+      if (raw != null) {
+        try {
+          final cached = jsonDecode(raw) as Map<String, dynamic>;
+          final verifiedAt = DateTime.tryParse('${cached['verifiedAt'] ?? ''}');
+          if (verifiedAt != null && DateTime.now().toUtc().difference(verifiedAt.toUtc()) <= ttl) {
+            if (cached['active'] == false) throw StateError('تم إيقاف حساب المستخدم');
+            final tenantId = '${cached['tenantId'] ?? ''}'.trim();
+            return tenantId.isEmpty ? null : tenantId;
+          }
+        } catch (error) {
+          if (error is StateError && error.message == 'تم إيقاف حساب المستخدم') rethrow;
+          await prefs.remove(cacheKey);
+        }
+      }
+    }
     final watch = Stopwatch()..start();
     late DocumentSnapshot<Map<String, dynamic>> snapshot;
     try {
@@ -111,12 +133,12 @@ class TenantAccessService {
       ));
       rethrow;
     }
-    if (!snapshot.exists) return null;
     final data = snapshot.data() ?? const <String, dynamic>{};
-    if (data['active'] == false) {
-      throw StateError('تم إيقاف حساب المستخدم');
-    }
+    final active = snapshot.exists && data['active'] != false;
     final tenantId = '${data['tenantId'] ?? ''}'.trim();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(cacheKey, jsonEncode({'active': active, 'tenantId': tenantId, 'verifiedAt': DateTime.now().toUtc().toIso8601String()}));
+    if (!active) throw StateError('تم إيقاف حساب المستخدم');
     return tenantId.isEmpty ? null : tenantId;
   }
 
