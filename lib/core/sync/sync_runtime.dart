@@ -135,6 +135,7 @@ class SyncRuntime {
     _tenantId = tenantId;
     _coordinator = coordinator;
     SyncHooks.onCommit = queueLocalSnapshot;
+    SyncHooks.onOutboxChanged = _runPendingOutbox;
     await engine.outbox.recoverStaleProcessing();
     // Queue merged local+cloud snapshot only after reconciliation has succeeded.
     // Do not re-enqueue a complete cloud-backed tenant snapshot on every
@@ -187,6 +188,12 @@ class SyncRuntime {
     return clean;
   }
 
+  /// Upload already-enqueued incremental changes without rebuilding the snapshot.
+  Future<void> _runPendingOutbox() async {
+    final coordinator = _coordinator;
+    if (coordinator != null) unawaited(coordinator.runNow());
+  }
+
   Future<void> queueLocalSnapshot({
     Map<String, Set<String>>? onlyEntityKeys,
   }) async {
@@ -213,6 +220,7 @@ class SyncRuntime {
 
   Future<void> dispose() async {
     SyncHooks.onCommit = null;
+    SyncHooks.onOutboxChanged = null;
     _tenantId = null;
     _syncPausedReason = null;
     _startupSyncKeys = null;

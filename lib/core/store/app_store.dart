@@ -2787,7 +2787,9 @@ class AppStore extends ChangeNotifier {
     // مستندات التوافق والدفتر أيضًا حتى تبقى البيانات بعد إعادة تشغيل التطبيق.
     await _save();
     await LedgerStore.instance.persist();
-    await SyncHooks.notifyCommit();
+    // _enqueueSyncEvents already queued only changed entities in the transaction.
+    // Do not rebuild and enqueue the entire tenant snapshot after this commit.
+    await SyncHooks.notifyOutboxChanged();
     ReportCacheRevision.invalidate();
     if (notifySales) SalesUpdateHub.instance.emit();
     if (notifyPayments) PaymentUpdateHub.instance.emit();
