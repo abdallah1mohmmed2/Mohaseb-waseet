@@ -2729,6 +2729,20 @@ class AppStore extends ChangeNotifier {
             },
             conflictAlgorithm: ConflictAlgorithm.replace);
       }
+      for (final tax in dailyTaxRows) {
+        await tx.insert(
+            'daily_taxes',
+            {
+              'id': tax.id,
+              'amount': tax.amount,
+              'description': tax.description,
+              'cash_box_id': tax.cashBoxId,
+              'purchase_offset': tax.purchaseOffset,
+              'paid_amount': tax.paidAmount,
+              'created_at': tax.createdAt.toIso8601String(),
+            },
+            conflictAlgorithm: ConflictAlgorithm.abort);
+      }
       for (final payment in paymentRows) {
         await tx.insert(
             'payments',
