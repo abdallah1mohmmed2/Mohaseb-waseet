@@ -19,7 +19,7 @@ class SqliteStore {
   SqliteStore._();
   static final SqliteStore instance = SqliteStore._();
 
-  static const relationalVersion = 11;
+  static const relationalVersion = 12;
   Database? _db;
 
   Future<void> runTransaction(
@@ -97,6 +97,9 @@ class SqliteStore {
           }
           if (oldVersion < 11) {
             await _addTableColumnIfMissing(tx, 'sync_outbox', 'processing_started_at', 'TEXT');
+          }
+          if (oldVersion < 12) {
+            await _addSyncStateColumnIfMissing(tx, 'settings_manifest_revision', "TEXT NOT NULL DEFAULT ''");
           }
           await _setSchemaVersion(tx, newVersion);
         });
@@ -230,7 +233,8 @@ class SqliteStore {
       last_pulled_cursor TEXT NOT NULL DEFAULT '',
       last_success_at TEXT,
       last_pull_attempt_at TEXT,
-      schema_version INTEGER NOT NULL DEFAULT 1
+      schema_version INTEGER NOT NULL DEFAULT 1,
+      settings_manifest_revision TEXT NOT NULL DEFAULT ''
     )''');
     await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_sync_outbox_pending ON sync_outbox(status, next_attempt_at, created_at)');
