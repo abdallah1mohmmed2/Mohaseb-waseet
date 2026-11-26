@@ -257,6 +257,17 @@ class FirestoreSyncPull {
         });
         resultingSettingsRevision =
             created ? bootstrapRevision : '';
+        if (created) {
+          unawaited(FirebaseUsageMeter.instance.record(
+            scenario: 'بدء الجلسة',
+            collectionName: 'settings',
+            operation: 'Write',
+            reason: 'إنشاء manifest لأول مرة بعد تنزيل الإعدادات',
+            sdkCalls: 1,
+            documentsWritten: 1,
+            source: 'Server',
+          ));
+        }
       }
     }
 
