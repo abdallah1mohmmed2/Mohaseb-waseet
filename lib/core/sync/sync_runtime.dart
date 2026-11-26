@@ -81,7 +81,7 @@ class SyncRuntime {
         ? null
         : DateTime.tryParse(
             '${syncStateRows.first['last_pull_attempt_at'] ?? ''}');
-    // Pull remote changes at most once per five minutes per tenant/database.
+    // Pull remote changes at most once per fifteen minutes per tenant/database.
     // Push Outbox remains immediate; remote changes from other devices may
     // appear with up to this bounded delay while the app is repeatedly opened.
     const pullCooldown = Duration(minutes: 15);
