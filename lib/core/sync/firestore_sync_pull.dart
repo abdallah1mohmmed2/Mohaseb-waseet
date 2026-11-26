@@ -239,6 +239,7 @@ class FirestoreSyncPull {
             root.collection('settings').doc('settings_manifest');
         var created = false;
         await firestore.runTransaction((transaction) async {
+          created = false;
           final current = await transaction.get(manifestRef);
           final currentRevision = '${current.data()?['revision'] ?? ''}';
           if (!current.exists || currentRevision.isEmpty) {
