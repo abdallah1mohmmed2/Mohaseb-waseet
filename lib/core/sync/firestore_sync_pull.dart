@@ -162,6 +162,7 @@ class FirestoreSyncPull {
       source: manifestSnapshot.metadata.isFromCache ? 'Cache' : 'Server',
       durationMs: manifestWatch.elapsedMilliseconds,
     ));
+    var resultingSettingsRevision = remoteSettingsRevision;
     final settingsChanged = remoteSettingsRevision != settingsRevision ||
         remoteSettingsRevision.isEmpty;
     if (settingsChanged) {
@@ -225,6 +226,37 @@ class FirestoreSyncPull {
         }
       }
       result['app_settings'] = jsonEncode(settingRows);
+
+      // Bootstrap the manifest exactly once after the first full settings read.
+      // A transaction prevents this initial marker from overwriting a revision
+      // published concurrently by another device while this query was running.
+      // If another device wins the race, keep the local revision empty so the
+      // next pull must re-read settings against that newer marker.
+      if (remoteSettingsRevision.isEmpty) {
+        final bootstrapRevision =
+            'bootstrap:${DateTime.now().toUtc().microsecondsSinceEpoch}';
+        final manifestRef =
+            root.collection('settings').doc('settings_manifest');
+        var created = false;
+        await firestore.runTransaction((transaction) async {
+          final current = await transaction.get(manifestRef);
+          final currentRevision = '${current.data()?['revision'] ?? ''}';
+          if (!current.exists || currentRevision.isEmpty) {
+            transaction.set(
+              manifestRef,
+              {
+                'revision': bootstrapRevision,
+                'initializedAt': FieldValue.serverTimestamp(),
+                'serverReceivedAt': FieldValue.serverTimestamp(),
+              },
+              SetOptions(merge: true),
+            );
+            created = true;
+          }
+        });
+        resultingSettingsRevision =
+            created ? bootstrapRevision : '';
+      }
     }
 
     // Legacy documents may not have serverReceivedAt. Checkpoint the first
@@ -240,7 +272,7 @@ class FirestoreSyncPull {
       documents: result,
       hasData: hasData,
       nextCursor: nextCursor,
-      settingsRevision: remoteSettingsRevision,
+      settingsRevision: resultingSettingsRevision,
     );
   }
 
