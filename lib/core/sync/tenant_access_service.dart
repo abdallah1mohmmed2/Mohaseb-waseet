@@ -84,21 +84,23 @@ class TenantAccessService {
     const ttl = Duration(minutes: 15);
     final cacheKey = 'tenant_access.bound_tenant.${user.uid}';
     if (allowFreshCache) {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(cacheKey);
-      if (raw != null) {
-        try {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final raw = prefs.getString(cacheKey);
+        if (raw != null) {
           final cached = jsonDecode(raw) as Map<String, dynamic>;
           final verifiedAt = DateTime.tryParse('${cached['verifiedAt'] ?? ''}');
-          if (verifiedAt != null && DateTime.now().toUtc().difference(verifiedAt.toUtc()) <= ttl) {
+          final age = verifiedAt == null ? null : DateTime.now().toUtc().difference(verifiedAt.toUtc());
+          if (age != null && !age.isNegative && age <= ttl) {
             if (cached['active'] == false) throw StateError('تم إيقاف حساب المستخدم');
             final tenantId = '${cached['tenantId'] ?? ''}'.trim();
             return tenantId.isEmpty ? null : tenantId;
           }
-        } catch (error) {
-          if (error is StateError && error.message == 'تم إيقاف حساب المستخدم') rethrow;
           await prefs.remove(cacheKey);
         }
+      } catch (error) {
+        if (error is StateError && error.message == 'تم إيقاف حساب المستخدم') rethrow;
+        // Cache is advisory. Failed reads must fall back to server verification.
       }
     }
     final watch = Stopwatch()..start();
@@ -136,8 +138,12 @@ class TenantAccessService {
     final data = snapshot.data() ?? const <String, dynamic>{};
     final active = snapshot.exists && data['active'] != false;
     final tenantId = '${data['tenantId'] ?? ''}'.trim();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(cacheKey, jsonEncode({'active': active, 'tenantId': tenantId, 'verifiedAt': DateTime.now().toUtc().toIso8601String()}));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(cacheKey, jsonEncode({'active': active, 'tenantId': tenantId, 'verifiedAt': DateTime.now().toUtc().toIso8601String()}));
+    } catch (_) {
+      // Best-effort cache only; never let local storage affect membership.
+    }
     if (!active) throw StateError('تم إيقاف حساب المستخدم');
     return tenantId.isEmpty ? null : tenantId;
   }

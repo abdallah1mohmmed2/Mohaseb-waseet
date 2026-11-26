@@ -77,26 +77,35 @@ class _TenantGateState extends State<TenantGate> {
   static const _verificationCacheTtl = Duration(minutes: 15);
 
   Future<Map<String, dynamic>?> _readFreshCache(String key) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(key);
-    if (raw == null) return null;
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(key);
+      if (raw == null) return null;
+      try {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       final verifiedAt = DateTime.tryParse('${decoded['verifiedAt'] ?? ''}');
-      if (verifiedAt == null || DateTime.now().toUtc().difference(verifiedAt.toUtc()) > _verificationCacheTtl) {
+      final age = verifiedAt == null ? null : DateTime.now().toUtc().difference(verifiedAt.toUtc());
+      if (age == null || age.isNegative || age > _verificationCacheTtl) {
         await prefs.remove(key);
         return null;
       }
       return decoded;
+      } catch (_) {
+        await prefs.remove(key);
+        return null;
+      }
     } catch (_) {
-      await prefs.remove(key);
       return null;
     }
   }
 
   Future<void> _storeVerificationCache(String key, Map<String, dynamic> values) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(key, jsonEncode({...values, 'verifiedAt': DateTime.now().toUtc().toIso8601String()}));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, jsonEncode({...values, 'verifiedAt': DateTime.now().toUtc().toIso8601String()}));
+    } catch (_) {
+      // Verification cache is best-effort and must never block the gate.
+    }
   }
 
   Future<bool> _readMembership(String tenantId, User user, {bool allowFreshCache = false}) async {
