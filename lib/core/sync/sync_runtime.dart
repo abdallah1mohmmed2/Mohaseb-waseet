@@ -84,7 +84,7 @@ class SyncRuntime {
     // Pull remote changes at most once per five minutes per tenant/database.
     // Push Outbox remains immediate; remote changes from other devices may
     // appear with up to this bounded delay while the app is repeatedly opened.
-    const pullCooldown = Duration(minutes: 5);
+    const pullCooldown = Duration(minutes: 15);
     final pullSkipped = cursor.isNotEmpty &&
         lastPullAttempt != null &&
         DateTime.now().toUtc().difference(lastPullAttempt.toUtc()) < pullCooldown;
