@@ -134,9 +134,16 @@ class SyncOutboxRepository {
     );
     if (existing.isNotEmpty) {
       final row = existing.first;
-      final samePayload = _canonicalJson(
-            jsonDecode('${row['payload_json']}') as Map<String, dynamic>,
-          ) == payloadJson;
+      var samePayload = false;
+      try {
+        final decoded = jsonDecode('${row['payload_json']}');
+        if (decoded is Map<String, dynamic>) {
+          samePayload = _canonicalJson(decoded) == payloadJson;
+        }
+      } catch (_) {
+        // Legacy/corrupt payloads must not block a valid replacement event.
+        samePayload = false;
+      }
       final sameIdentity = row['entity_type'] == entityType &&
           row['entity_id'] == entityId &&
           row['operation'] == operation &&
@@ -163,6 +170,7 @@ class SyncOutboxRepository {
         'attempts': 0,
         'next_attempt_at': null,
         'status': 'pending',
+        'processing_started_at': null,
         'last_error': '',
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
@@ -186,11 +194,12 @@ class SyncOutboxRepository {
     if (rows.isEmpty) return const [];
 
     final ids = rows.map((row) => '${row['id']}').toList(growable: false);
+    final processingStartedAt = DateTime.now().toUtc().toIso8601String();
     await db.transaction((tx) async {
       for (final id in ids) {
         await tx.update(
           'sync_outbox',
-          {'status': 'processing'},
+          {'status': 'processing', 'processing_started_at': processingStartedAt},
           where: 'id = ?',
           whereArgs: [id],
         );
@@ -212,7 +221,7 @@ class SyncOutboxRepository {
         'next_attempt_at': null,
         'last_error': 'استرداد تلقائي بعد توقف عملية المزامنة',
       },
-      where: "status = 'processing' AND created_at <= ?",
+      where: "status = 'processing' AND COALESCE(processing_started_at, created_at) <= ?",
       whereArgs: [cutoff],
     );
   }
@@ -225,7 +234,7 @@ class SyncOutboxRepository {
       for (final id in list) {
         await tx.update(
           'sync_outbox',
-          {'status': 'synced', 'last_error': '', 'next_attempt_at': null},
+          {'status': 'synced', 'last_error': '', 'next_attempt_at': null, 'processing_started_at': null},
           where: 'id = ?',
           whereArgs: [id],
         );
@@ -250,6 +259,7 @@ class SyncOutboxRepository {
           'sync_outbox',
           {
             'status': 'failed',
+            'processing_started_at': null,
             'attempts': attempts,
             'next_attempt_at': next,
             'last_error':
@@ -271,6 +281,7 @@ class SyncOutboxRepository {
           'sync_outbox',
           {
             'status': 'conflict',
+            'processing_started_at': null,
             'last_error':
                 error.length > 1000 ? error.substring(0, 1000) : error,
           },

@@ -77,7 +77,7 @@ class _TenantGateState extends State<TenantGate> {
     try {
       // Refresh the ID token before the first protected read. This avoids
       // evaluating Firestore rules with a stale session after account switch.
-      await user.getIdToken(true);
+      await user.getIdToken();
       final firestore = appFirestore();
       await firestore.enableNetwork();
       final watch = Stopwatch()..start();

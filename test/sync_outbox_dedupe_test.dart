@@ -106,4 +106,40 @@ void main() {
     expect(row['status'], 'pending');
   });
 
+  test('malformed legacy payload is safely replaced', () async {
+    final repository = SyncOutboxRepository(SqliteStore.instance);
+    final db = await SqliteStore.instance.database;
+    await db.insert('sync_outbox', {
+      'id': 'sales:CORRUPT', 'tenant_id': 'tenant-1', 'entity_type': 'sales',
+      'entity_id': 'CORRUPT', 'operation': 'upsert', 'payload_json': '{broken',
+      'schema_version': 1, 'device_id': 'device-1',
+      'created_at': DateTime.now().toUtc().toIso8601String(), 'attempts': 0,
+      'next_attempt_at': null, 'status': 'synced', 'last_error': '',
+      'processing_started_at': null,
+    });
+    await repository.enqueue(id: 'sales:CORRUPT', tenantId: 'tenant-1',
+      entityType: 'sales', entityId: 'CORRUPT', operation: 'upsert',
+      payload: {'id': 'CORRUPT', 'amount': 7}, schemaVersion: 1, deviceId: 'device-1');
+    final row=(await db.query('sync_outbox',where:'id = ?',whereArgs:['sales:CORRUPT'])).single;
+    expect(row['status'],'pending');
+    expect(row['payload_json'],contains('7'));
+  });
+
+  test('stale processing uses processing start time, not event creation time', () async {
+    final repository = SyncOutboxRepository(SqliteStore.instance);
+    final db = await SqliteStore.instance.database;
+    final now=DateTime.now().toUtc();
+    await db.insert('sync_outbox', {
+      'id':'sales:STALE','tenant_id':'tenant-1','entity_type':'sales','entity_id':'STALE',
+      'operation':'upsert','payload_json':'{}','schema_version':1,'device_id':'device-1',
+      'created_at':now.subtract(const Duration(hours:2)).toIso8601String(),
+      'processing_started_at':now.subtract(const Duration(minutes:2)).toIso8601String(),
+      'attempts':0,'next_attempt_at':null,'status':'processing','last_error':'',
+    });
+    final count=await repository.recoverStaleProcessing(olderThan:const Duration(minutes:10));
+    expect(count,0);
+    final row=(await db.query('sync_outbox',where:'id = ?',whereArgs:['sales:STALE'])).single;
+    expect(row['status'],'processing');
+  });
+
 }

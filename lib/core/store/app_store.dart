@@ -1073,6 +1073,8 @@ class AppStore extends ChangeNotifier {
         !accountExists(type: 'account', id: toPartyId))
       throw const FormatException(
           'الحساب المصدر أو الوجهة غير موجود أو غير نشط');
+    final movementBefore = movements.length;
+    final ledgerBefore = LedgerStore.instance.entries.length;
     movements.add(AccountMovement(
         id: _id('MOV'),
         fromPartyId: fromPartyId,
@@ -1097,7 +1099,11 @@ class AppStore extends ChangeNotifier {
               description: 'استلام من $fromPartyId',
               debit: amount)
         ]);
-    await _commit();
+    await _commitIncremental(
+      newMovements: movements.skip(movementBefore),
+      newLedgerEntries: LedgerStore.instance.entries.skip(ledgerBefore),
+      notifyPayments: true,
+    );
   }
 
   Future<void> addPaymentTransfer(
@@ -1985,6 +1991,8 @@ class AppStore extends ChangeNotifier {
         cashBoxId: cashBoxId,
         purchaseOffset: purchaseOffset,
         paidAmount: actualPaid);
+    final cashBefore = cashMovements.length;
+    final ledgerBefore = LedgerStore.instance.entries.length;
     dailyTaxes.add(tax);
     final lines = <LedgerLine>[
       LedgerLine(
@@ -2021,7 +2029,11 @@ class AppStore extends ChangeNotifier {
           kind: 'ضريبة');
     await LedgerStore.instance.recordJournal(
         persist: false, notify: false, reference: tax.id, lines: lines);
-    await _commit();
+    await _commitIncremental(
+      newDailyTaxes: [tax],
+      newCashMovements: cashMovements.skip(cashBefore),
+      newLedgerEntries: LedgerStore.instance.entries.skip(ledgerBefore),
+    );
   }
 
   Future<void> addPayment(
@@ -2041,6 +2053,9 @@ class AppStore extends ChangeNotifier {
     if (selectedCashBox.isEmpty ||
         !cashBoxes.any((box) => box.id == selectedCashBox))
       throw const FormatException('لا يوجد صندوق نقدي صالح للدفعة');
+    final paymentBefore = payments.length;
+    final cashBefore = cashMovements.length;
+    final ledgerBefore = LedgerStore.instance.entries.length;
     sale.paid += amount;
     payments.add(PaymentRecord(
         id: _id('PAY'),
@@ -2055,7 +2070,14 @@ class AppStore extends ChangeNotifier {
         description: 'قبض دفعة إضافية $saleId',
         commit: false);
     // receiveFromParty يسجل قيد العميل، لذلك لا نكرر قيد Ledger هنا.
-    await _commit();
+    await _commitIncremental(
+      newSales: [sale],
+      newPayments: payments.skip(paymentBefore),
+      newCashMovements: cashMovements.skip(cashBefore),
+      newLedgerEntries: LedgerStore.instance.entries.skip(ledgerBefore),
+      notifySales: true,
+      notifyPayments: true,
+    );
   }
 
   Future<void> returnSale(
@@ -2379,6 +2401,7 @@ class AppStore extends ChangeNotifier {
     required List<CashMovement> cashRows,
     required List<SellerSettlement> settlementRows,
     required List<LedgerEntry> ledgerRows,
+    required List<DailyTaxRecord> dailyTaxRows,
   }) async {
     final tenantRows = await tx.query(
       'tenant_profile',
@@ -2435,6 +2458,9 @@ class AppStore extends ChangeNotifier {
     }
     for (final settlement in settlementRows) {
       await enqueueEntity('seller_settlements', settlement.id, settlement.toJson());
+    }
+    for (final tax in dailyTaxRows) {
+      await enqueueEntity('daily_taxes', tax.id, tax.toJson());
     }
     for (final entry in ledgerRows) {
       await enqueueEntity('ledger_entries', entry.id, entry.toJson());
@@ -2657,6 +2683,7 @@ class AppStore extends ChangeNotifier {
     Iterable<CashMovement> newCashMovements = const [],
     Iterable<SellerSettlement> newSettlements = const [],
     Iterable<LedgerEntry> newLedgerEntries = const [],
+    Iterable<DailyTaxRecord> newDailyTaxes = const [],
     bool notifySales = false,
     bool notifyPayments = false,
   }) async {
@@ -2666,12 +2693,14 @@ class AppStore extends ChangeNotifier {
     final cashRows = newCashMovements.toList();
     final settlementRows = newSettlements.toList();
     final ledgerRows = newLedgerEntries.toList();
+    final dailyTaxRows = newDailyTaxes.toList();
     if (salesRows.isEmpty &&
         paymentRows.isEmpty &&
         movementRows.isEmpty &&
         cashRows.isEmpty &&
         settlementRows.isEmpty &&
-        ledgerRows.isEmpty) {
+        ledgerRows.isEmpty &&
+        dailyTaxRows.isEmpty) {
       return;
     }
     await SqliteStore.instance.runTransaction((tx) async {
@@ -2698,7 +2727,7 @@ class AppStore extends ChangeNotifier {
               'voided': sale.voided ? 1 : 0,
               'created_at': sale.createdAt.toIso8601String(),
             },
-            conflictAlgorithm: ConflictAlgorithm.abort);
+            conflictAlgorithm: ConflictAlgorithm.replace);
       }
       for (final payment in paymentRows) {
         await tx.insert(
@@ -2781,6 +2810,7 @@ class AppStore extends ChangeNotifier {
         cashRows: cashRows,
         settlementRows: settlementRows,
         ledgerRows: ledgerRows,
+        dailyTaxRows: dailyTaxRows,
       );
     });
     // الحفظ المرحلي يكتب الجداول التشغيلية أولًا للأداء، لكن يجب تحديث

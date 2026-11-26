@@ -19,7 +19,7 @@ class SqliteStore {
   SqliteStore._();
   static final SqliteStore instance = SqliteStore._();
 
-  static const relationalVersion = 10;
+  static const relationalVersion = 11;
   Database? _db;
 
   Future<void> runTransaction(
@@ -94,6 +94,9 @@ class SqliteStore {
           }
           if (oldVersion < 10) {
             await _addSyncStateColumnIfMissing(tx, 'last_pull_attempt_at', 'TEXT');
+          }
+          if (oldVersion < 11) {
+            await _addTableColumnIfMissing(tx, 'sync_outbox', 'processing_started_at', 'TEXT');
           }
           await _setSchemaVersion(tx, newVersion);
         });
@@ -192,6 +195,12 @@ class SqliteStore {
     )''');
   }
 
+  Future<void> _addTableColumnIfMissing(DatabaseExecutor db, String table, String column, String declaration) async {
+    final columns = await db.rawQuery('PRAGMA table_info($table)');
+    if (columns.any((row) => row['name'] == column)) return;
+    await db.execute('ALTER TABLE $table ADD COLUMN $column $declaration');
+  }
+
   Future<void> _addSyncStateColumnIfMissing(DatabaseExecutor db, String column, String declaration) async {
     final columns = await db.rawQuery('PRAGMA table_info(sync_state)');
     if (columns.any((row) => row['name'] == column)) return;
@@ -213,6 +222,7 @@ class SqliteStore {
       next_attempt_at TEXT,
       status TEXT NOT NULL DEFAULT 'pending',
       last_error TEXT NOT NULL DEFAULT '',
+      processing_started_at TEXT,
       UNIQUE(tenant_id, entity_type, entity_id, operation)
     )''');
     await db.execute('''CREATE TABLE IF NOT EXISTS sync_state(
