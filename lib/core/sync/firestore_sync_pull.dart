@@ -12,11 +12,14 @@ class FirestorePullResult {
     required this.documents,
     required this.hasData,
     required this.nextCursor,
+    this.settingsRevision = '',
   });
 
   final Map<String, String> documents;
   final bool hasData;
   final String nextCursor;
+  /// Revision of the remote settings manifest; persisted only after safe merge.
+  final String settingsRevision;
 }
 
 /// يقرأ النسخة السحابية الكاملة للمؤسسة. القراءة الكاملة مقصودة عند تشغيل
@@ -51,7 +54,8 @@ class FirestoreSyncPull {
     'opening_balances': 'opening_balances',
   };
 
-  Future<FirestorePullResult> download(String tenantId, {String cursor = ''}) async {
+  Future<FirestorePullResult> download(String tenantId,
+      {String cursor = '', String settingsRevision = ''}) async {
     if (auth.currentUser == null) {
       throw StateError('يجب تسجيل الدخول قبل قراءة النسخة السحابية');
     }
@@ -138,75 +142,90 @@ class FirestoreSyncPull {
       result[entry.value] = _encodeRows(rows);
     }
 
-    // إعدادات المؤسسة تُخزن كمستند مستقل لكل مفتاح في settings.
-    // لا ننزل app_control هنا لأنه يُقرأ ويُتحقق منه في مسار الدخول المحمي.
-    final settingsWatch = Stopwatch()..start();
-    late QuerySnapshot<Map<String, dynamic>> settingsSnapshot;
-    try {
-      settingsSnapshot = await root
-          .collection('settings')
-          // Exclude the protected control document at query time. Firestore
-          // Rules are not result filters: a broad collection query can be
-          // denied when it could include app_control, even though we skip it
-          // after downloading the snapshot.
-          .where(FieldPath.documentId, isNotEqualTo: 'app_control')
-          .get(const GetOptions(source: Source.server));
-      settingsWatch.stop();
-      unawaited(FirebaseUsageMeter.instance.record(
-        scenario: 'بدء الجلسة',
-        collectionName: 'settings',
-        operation: 'Query',
-        reason: 'سحب إعدادات المؤسسة',
-        sdkCalls: 1,
-        queryCount: 1,
-        documentsRead: settingsSnapshot.docs.length,
-        approximateBytes: FirebaseUsageMeter.estimateJsonBytes(
-            settingsSnapshot.docs.map((doc) => doc.data()).toList()),
-        source: settingsSnapshot.metadata.isFromCache ? 'Cache' : 'Server',
-        durationMs: settingsWatch.elapsedMilliseconds,
-      ));
-    } on FirebaseException catch (error) {
-      settingsWatch.stop();
-      unawaited(FirebaseUsageMeter.instance.record(
-        scenario: 'بدء الجلسة',
-        collectionName: 'settings',
-        operation: 'Query',
-        reason: 'فشل سحب الإعدادات',
-        sdkCalls: 1,
-        queryCount: 1,
-        source: 'Server',
-        durationMs: settingsWatch.elapsedMilliseconds,
-        success: false,
-        errorCode: error.code,
-      ));
-      throw FirebaseException(
-        plugin: error.plugin,
-        code: error.code,
-        message: 'فشل سحب إعدادات المؤسسة: tenants/$tenantId/settings — ${error.message ?? error.code}',
-        stackTrace: error.stackTrace,
-      );
-    }
-    final settingRows = <Map<String, dynamic>>[];
-    for (final document in settingsSnapshot.docs) {
-      hasData = true;
-      if (document.id == 'app_control') continue;
-      final data = document.data();
-      final deleted = data['deleted'] == true;
-      final value = data['value'];
-      if (value == null && !deleted) continue;
-      final safeValue = deleted ? null : _jsonSafe(value);
-      if (deleted) {
-        result[document.id] = jsonEncode({'_tenantSyncTombstone': true});
-        settingRows.add({'key': document.id, 'deleted': true});
-      } else {
-        result[document.id] = value is String ? value : jsonEncode(safeValue);
-        settingRows.add({'key': document.id, 'value': safeValue});
+    // Settings are stable most of the time. Read a single manifest document
+    // first; download the settings collection only when its revision changed.
+    // The marker is written atomically alongside changed settings by transport.
+    final manifestWatch = Stopwatch()..start();
+    final manifestSnapshot = await root.collection('settings').doc('settings_manifest')
+        .get(const GetOptions(source: Source.server));
+    manifestWatch.stop();
+    final remoteSettingsRevision =
+        '${manifestSnapshot.data()?['revision'] ?? ''}';
+    unawaited(FirebaseUsageMeter.instance.record(
+      scenario: 'بدء الجلسة',
+      collectionName: 'settings',
+      operation: 'Query',
+      reason: 'التحقق من إصدار الإعدادات عبر manifest',
+      sdkCalls: 1,
+      queryCount: 1,
+      documentsRead: manifestSnapshot.exists ? 1 : 0,
+      source: manifestSnapshot.metadata.isFromCache ? 'Cache' : 'Server',
+      durationMs: manifestWatch.elapsedMilliseconds,
+    ));
+    final settingsChanged = remoteSettingsRevision != settingsRevision ||
+        remoteSettingsRevision.isEmpty;
+    if (settingsChanged) {
+      // تنزيل الإعدادات كاملًا فقط عند تغيّر revision، مع استبعاد app_control.
+      final settingsWatch = Stopwatch()..start();
+      late QuerySnapshot<Map<String, dynamic>> settingsSnapshot;
+      try {
+        settingsSnapshot = await root.collection('settings')
+            .where(FieldPath.documentId, isNotEqualTo: 'app_control')
+            .get(const GetOptions(source: Source.server));
+        settingsWatch.stop();
+        unawaited(FirebaseUsageMeter.instance.record(
+          scenario: 'بدء الجلسة',
+          collectionName: 'settings',
+          operation: 'Query',
+          reason: 'تغيّر manifest؛ تنزيل إعدادات المؤسسة',
+          sdkCalls: 1,
+          queryCount: 1,
+          documentsRead: settingsSnapshot.docs.length,
+          approximateBytes: FirebaseUsageMeter.estimateJsonBytes(
+              settingsSnapshot.docs.map((doc) => doc.data()).toList()),
+          source: settingsSnapshot.metadata.isFromCache ? 'Cache' : 'Server',
+          durationMs: settingsWatch.elapsedMilliseconds,
+        ));
+      } on FirebaseException catch (error) {
+        settingsWatch.stop();
+        unawaited(FirebaseUsageMeter.instance.record(
+          scenario: 'بدء الجلسة',
+          collectionName: 'settings',
+          operation: 'Query',
+          reason: 'فشل سحب الإعدادات بعد تغير manifest',
+          sdkCalls: 1,
+          queryCount: 1,
+          source: 'Server',
+          durationMs: settingsWatch.elapsedMilliseconds,
+          success: false,
+          errorCode: error.code,
+        ));
+        throw FirebaseException(
+          plugin: error.plugin,
+          code: error.code,
+          message: 'فشل سحب إعدادات المؤسسة: tenants/$tenantId/settings — ${error.message ?? error.code}',
+          stackTrace: error.stackTrace,
+        );
       }
+      final settingRows = <Map<String, dynamic>>[];
+      for (final document in settingsSnapshot.docs) {
+        hasData = true;
+        if (document.id == 'app_control' || document.id == 'settings_manifest') continue;
+        final data = document.data();
+        final deleted = data['deleted'] == true;
+        final value = data['value'];
+        if (value == null && !deleted) continue;
+        final safeValue = deleted ? null : _jsonSafe(value);
+        if (deleted) {
+          result[document.id] = jsonEncode({'_tenantSyncTombstone': true});
+          settingRows.add({'key': document.id, 'deleted': true});
+        } else {
+          result[document.id] = value is String ? value : jsonEncode(safeValue);
+          settingRows.add({'key': document.id, 'value': safeValue});
+        }
+      }
+      result['app_settings'] = jsonEncode(settingRows);
     }
-    // The local relational app_settings table is exported as a keyed row list.
-    // Mirror that shape from Firestore so cloud-only settings are not lost
-    // when reconciliation rebuilds relational tables.
-    result['app_settings'] = jsonEncode(settingRows);
 
     // Legacy documents may not have serverReceivedAt. Checkpoint the first
     // full pull so we don't repeat the entire scan at every app startup.
@@ -221,6 +240,7 @@ class FirestoreSyncPull {
       documents: result,
       hasData: hasData,
       nextCursor: nextCursor,
+      settingsRevision: remoteSettingsRevision,
     );
   }
 
