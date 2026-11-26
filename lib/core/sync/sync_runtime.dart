@@ -71,12 +71,15 @@ class SyncRuntime {
     }
     final db = await store.database;
     final syncStateRows = await db.query('sync_state',
-        columns: ['last_pulled_cursor', 'last_pull_attempt_at'],
+        columns: ['last_pulled_cursor', 'last_pull_attempt_at', 'settings_manifest_revision'],
         where: 'tenant_id = ?',
         whereArgs: [tenantId], limit: 1);
     final cursor = syncStateRows.isEmpty
         ? ''
         : '${syncStateRows.first['last_pulled_cursor'] ?? ''}';
+    final localSettingsRevision = syncStateRows.isEmpty
+        ? ''
+        : '${syncStateRows.first['settings_manifest_revision'] ?? ''}';
     final lastPullAttempt = syncStateRows.isEmpty
         ? null
         : DateTime.tryParse(
@@ -90,7 +93,8 @@ class SyncRuntime {
         DateTime.now().toUtc().difference(lastPullAttempt.toUtc()) < pullCooldown;
     final remote = pullSkipped
         ? FirestorePullResult(documents: const {}, hasData: true, nextCursor: cursor)
-        : await FirestoreSyncPull().download(tenantId, cursor: cursor);
+        : await FirestoreSyncPull().download(tenantId, cursor: cursor,
+            settingsRevision: localSettingsRevision);
     if (!pullSkipped && remote.hasData) {
       final store = SqliteStore.instance;
       if (await store.hasProtectedLocalData()) {
@@ -157,6 +161,7 @@ class SyncRuntime {
         'last_success_at': now,
         'last_pull_attempt_at': now,
         'schema_version': 1,
+        'settings_manifest_revision': remote.settingsRevision,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
     coordinator.start();
