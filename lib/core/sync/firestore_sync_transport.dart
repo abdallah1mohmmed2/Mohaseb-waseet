@@ -21,6 +21,9 @@ class FirestoreSyncTransport implements SyncTransport {
   final FirebaseFirestore firestore;
   final FirebaseAuth auth;
 
+  DocumentReference<Map<String, dynamic>> rootSettingsManifestRef(String tenantId) =>
+      firestore.collection('tenants').doc(tenantId).collection('settings').doc('settings_manifest');
+
   @override
   Future<Set<String>> push(List<SyncOutboxItem> items) async {
     if (items.isEmpty) return <String>{};
@@ -95,6 +98,19 @@ class FirestoreSyncTransport implements SyncTransport {
             SetOptions(merge: true));
       }
 
+      // Publish a revision marker in the same atomic batch as setting writes.
+      // Ordinary pulls can check this one document instead of downloading all settings.
+      final settingItems = chunk.where((item) => item.entityType == 'settings').toList();
+      if (settingItems.isNotEmpty) {
+        final revision = settingItems.map((item) => item.id).toList()..sort();
+        final revisionValue = '${revision.join('|')}:${settingItems.map((i) => i.createdAt.toUtc().toIso8601String()).reduce((a, b) => a.compareTo(b) >= 0 ? a : b)}';
+        batch.set(
+          rootSettingsManifestRef(tenantId),
+          {'revision': revisionValue, 'serverReceivedAt': FieldValue.serverTimestamp()},
+          SetOptions(merge: true),
+        );
+      }
+
       void recordBatchUsage({
         required String reason,
         required bool success,
@@ -110,7 +126,7 @@ class FirestoreSyncTransport implements SyncTransport {
             operation: 'Write',
             reason: reason,
             sdkCalls: firstCollection ? 1 : 0,
-            documentsWritten: groupItems.length,
+            documentsWritten: groupItems.length + (entry.key == 'settings' && settingItems.isNotEmpty ? 1 : 0),
             documentsDeleted: deletesByCollection[entry.key] ?? 0,
             source: source,
             durationMs: watch.elapsedMilliseconds,
