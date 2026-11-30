@@ -13,6 +13,7 @@ class FirestorePullResult {
     required this.hasData,
     required this.nextCursor,
     this.settingsRevision = '',
+    this.cloudRevisions = const <String, Map<String, int?>>{},
   });
 
   final Map<String, String> documents;
@@ -20,6 +21,8 @@ class FirestorePullResult {
   final String nextCursor;
   /// Revision of the remote settings manifest; persisted only after safe merge.
   final String settingsRevision;
+  /// Remote entity/document revision metadata, kept out of business JSON.
+  final Map<String, Map<String, int?>> cloudRevisions;
 }
 
 /// يقرأ النسخة السحابية الكاملة للمؤسسة. القراءة الكاملة مقصودة عند تشغيل
@@ -61,6 +64,7 @@ class FirestoreSyncPull {
     }
     final root = firestore.collection('tenants').doc(tenantId);
     final result = <String, String>{};
+    final cloudRevisions = <String, Map<String, int?>>{};
     var hasData = cursor.isNotEmpty;
     var nextCursor = cursor;
     final parsedCursor = DateTime.tryParse(cursor)?.toUtc();
@@ -116,11 +120,14 @@ class FirestoreSyncPull {
         );
       }
       final rows = <Map<String, dynamic>>[];
+      final collectionRevisions = <String, int?>{};
       for (final doc in snapshot.docs) {
         // Deletion tombstones still prove that the remote tenant is not a
         // brand-new empty tenant; do not resurrect deleted local records.
         hasData = true;
         final data = Map<String, dynamic>.from(doc.data());
+        final revision = data['revision'];
+        collectionRevisions[doc.id] = revision is num ? revision.toInt() : null;
         final receivedAt = data['serverReceivedAt'];
         if (receivedAt is Timestamp) {
           final value = receivedAt.toDate().toUtc().toIso8601String();
@@ -140,6 +147,7 @@ class FirestoreSyncPull {
       }
       if (rows.isNotEmpty) hasData = true;
       result[entry.value] = _encodeRows(rows);
+      cloudRevisions[entry.key] = collectionRevisions;
     }
 
     // Settings are stable most of the time. Read a single manifest document
@@ -209,10 +217,13 @@ class FirestoreSyncPull {
         );
       }
       final settingRows = <Map<String, dynamic>>[];
+      final settingRevisions = <String, int?>{};
       for (final document in settingsSnapshot.docs) {
         hasData = true;
         if (document.id == 'app_control' || document.id == 'settings_manifest') continue;
         final data = document.data();
+        final settingRevision = data['revision'];
+        settingRevisions[document.id] = settingRevision is num ? settingRevision.toInt() : null;
         final deleted = data['deleted'] == true;
         final value = data['value'];
         if (value == null && !deleted) continue;
@@ -226,6 +237,7 @@ class FirestoreSyncPull {
         }
       }
       result['app_settings'] = jsonEncode(settingRows);
+      cloudRevisions['settings'] = settingRevisions;
 
       // Bootstrap the manifest exactly once after the first full settings read.
       // A transaction prevents this initial marker from overwriting a revision
@@ -285,6 +297,7 @@ class FirestoreSyncPull {
       hasData: hasData,
       nextCursor: nextCursor,
       settingsRevision: resultingSettingsRevision,
+      cloudRevisions: cloudRevisions,
     );
   }
 

@@ -131,6 +131,20 @@ class SyncRuntime {
       }
     }
 
+    if (!pullSkipped && remote.hasData) {
+      // Persist baselines only after the safe merge/import completed successfully.
+      await db.transaction((tx) async {
+        for (final collection in remote.cloudRevisions.entries) {
+          for (final row in collection.value.entries) {
+            await tx.insert('sync_entity_revisions', {
+              'tenant_id': tenantId, 'entity_type': collection.key, 'entity_id': row.key,
+              'cloud_revision': row.value, 'observed_at': DateTime.now().toUtc().toIso8601String(),
+            }, conflictAlgorithm: ConflictAlgorithm.replace);
+          }
+        }
+      });
+    }
+
     final engine = SyncEngine(
       outbox: SyncOutboxRepository(SqliteStore.instance),
       transport: FirestoreSyncTransport(),

@@ -57,3 +57,14 @@
 
 ### ضمانات
 لم يتم نشر Rules أو Functions، ولم يتم لمس Firebase production أو بياناتها. لا reset أو force-merge أو حذف سجلات.
+
+## إكمال حماية التزامن (CAS) — متابعة 30 نوفمبر 2026
+- Pull يلتقط revision من مستندات السحابة، بما فيها legacy بدون revision (تبقى null).
+- حفظ baseline في SQLite بعد نجاح reconciliation/import فقط.
+- Outbox الجديد الذي لم يظهر في revision ledger يحمل baseline=0؛ Transaction تتأكد أن المستند غير موجود.
+- Transport يكتب كل مستند داخل Transaction ويقارن expected revision، ثم يرفع revision+1.
+- Legacy cloud docs الموجودة بلا revision تُرفض بأمان بدل bootstrap تلقائي قد يطمس تعديل جهاز.
+- retry بعد commit وقبل local acknowledgement idempotent عبر _sync.operationId.
+- إعدادات المؤسسة تستخدم generation marker transactionally لإبطال cache.
+- تعارض Revision غير retryable؛ يحول Outbox إلى conflict ويحتفظ payload محلياً.
+- لم تُنشر Firestore Rules أو أي تغييرات على Firebase الإنتاج. يجب أن تُفرض حماية revision في rules أيضاً قبل اعتماد التزامن ضد عميل قديم/غير موثوق.

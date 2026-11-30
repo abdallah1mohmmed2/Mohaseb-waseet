@@ -139,7 +139,7 @@ class SyncOutboxRepository {
       limit: 1,
     );
     final expectedRevision = revisionRows.isEmpty
-        ? null
+        ? 0 // Baseline 0 represents a new entity; transaction confirms it is absent.
         : (revisionRows.first['cloud_revision'] as num?)?.toInt();
     final existing = await db.query(
       'sync_outbox',
