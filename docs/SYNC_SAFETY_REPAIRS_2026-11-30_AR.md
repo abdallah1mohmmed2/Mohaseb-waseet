@@ -80,3 +80,6 @@
 - settings_manifest محمي بـ generation monotonic؛ إنشاء generation=1، وتحديث generation الحالي +1.
 - التحديثات على مستندات legacy بلا revision تُرفض؛ لا يسمح بالحذف الفيزيائي من قواعد التطبيق (الحذف tombstone).
 - **لم يتم نشر rules إلى Firebase**. يجب اختبارها على Emulator ثم مراجعة صلاحيات tenant/admin قبل النشر.
+
+- بعد تأكيد نجاح Transaction، يتم تحديث baseline المحلي إلى revision المتوقع + 1 فقط إذا كان Outbox نفسه (ID والحمولة) ما يزال processing؛ حماية من stale completion.
+- أضيف اختبار للتأكد أن الإقرار الناجح يجعل التعديل التالي على نفس السجل يبدأ من revision الجديد.
