@@ -259,6 +259,7 @@ class FirestoreSyncPull {
               manifestRef,
               {
                 'revision': bootstrapRevision,
+                'generation': 0,
                 'initializedAt': FieldValue.serverTimestamp(),
                 'serverReceivedAt': FieldValue.serverTimestamp(),
               },
