@@ -321,7 +321,7 @@ class SyncEngine {
       }
       try {
         final successfulIds = await transport.push(items);
-        await outbox.markSynced(items.where((item) => successfulIds.contains(item.id));
+        await outbox.markSynced(items.where((item) => successfulIds.contains(item.id)));
         final failedItems = items
             .where((item) => !successfulIds.contains(item.id))
             .toList(growable: false);
@@ -336,7 +336,7 @@ class SyncEngine {
         );
       } on SyncTransportException catch (error) {
         final successfulIds = error.successfulIds;
-        await outbox.markSynced(successfulIds);
+        await outbox.markSynced(items.where((item) => successfulIds.contains(item.id)));
         final failedItems = items
             .where((item) => !successfulIds.contains(item.id))
             .toList(growable: false);
