@@ -226,17 +226,17 @@ class SyncOutboxRepository {
     );
   }
 
-  Future<void> markSynced(Iterable<String> ids) async {
-    final list = ids.toList(growable: false);
+  Future<void> markSynced(Iterable<SyncOutboxItem> items) async {
+    final list = items.toList(growable: false);
     if (list.isEmpty) return;
     final db = await store.database;
     await db.transaction((tx) async {
-      for (final id in list) {
+      for (final item in list) {
         await tx.update(
           'sync_outbox',
           {'status': 'synced', 'last_error': '', 'next_attempt_at': null, 'processing_started_at': null},
-          where: 'id = ?',
-          whereArgs: [id],
+          where: "id = ? AND status = 'processing' AND payload_json = ?",
+          whereArgs: [item.id, item.payloadJson],
         );
       }
     });
@@ -265,18 +265,18 @@ class SyncOutboxRepository {
             'last_error':
                 error.length > 1000 ? error.substring(0, 1000) : error,
           },
-          where: 'id = ?',
-          whereArgs: [item.id],
+          where: "id = ? AND status = 'processing' AND payload_json = ?",
+          whereArgs: [item.id, item.payloadJson],
         );
       }
     });
   }
 
-  Future<void> markConflict(Iterable<String> ids,
+  Future<void> markConflict(Iterable<SyncOutboxItem> items,
       {required String error}) async {
     final db = await store.database;
     await db.transaction((tx) async {
-      for (final id in ids) {
+      for (final item in items) {
         await tx.update(
           'sync_outbox',
           {
@@ -285,8 +285,8 @@ class SyncOutboxRepository {
             'last_error':
                 error.length > 1000 ? error.substring(0, 1000) : error,
           },
-          where: 'id = ?',
-          whereArgs: [id],
+          where: "id = ? AND status = 'processing' AND payload_json = ?",
+          whereArgs: [item.id, item.payloadJson],
         );
       }
     });
@@ -321,7 +321,7 @@ class SyncEngine {
       }
       try {
         final successfulIds = await transport.push(items);
-        await outbox.markSynced(successfulIds);
+        await outbox.markSynced(items.where((item) => successfulIds.contains(item.id));
         final failedItems = items
             .where((item) => !successfulIds.contains(item.id))
             .toList(growable: false);
@@ -349,7 +349,7 @@ class SyncEngine {
             message: 'انقطع الاتصال؛ ستتم إعادة المحاولة تلقائيًا',
           );
         }
-        await outbox.markConflict(failedItems.map((item) => item.id),
+        await outbox.markConflict(failedItems,
             error: error.toString());
         return SyncRunResult(
           pushed: successfulIds.length,
