@@ -63,7 +63,9 @@ class SafeTenantMerge {
         final normalized = Map<String, dynamic>.from(item);
         if (rows.containsKey(id) &&
             _canonical(rows[id]) != _canonical(normalized)) {
-          if (key == 'app_settings') continue; // local keyed preferences win
+          if (key == 'app_settings' && _isLocalPreferenceKey(id)) {
+            continue; // local UI preference wins; business settings conflict.
+          }
           conflicts.add('$key/$id');
         } else {
           rows[id] = normalized;
@@ -93,6 +95,9 @@ class SafeTenantMerge {
   static bool _isUiPreferenceDocument(String key) =>
       const {'accentColorValue', 'themePreset', 'app_settings/accentColorValue',
         'app_settings/themePreset'}.contains(key);
+
+  static bool _isLocalPreferenceKey(String key) =>
+      const {'accentColorValue', 'themePreset'}.contains(key);
 
   static String _canonical(dynamic value) => jsonEncode(_canonicalValue(value));
 
