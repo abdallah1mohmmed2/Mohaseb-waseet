@@ -105,5 +105,14 @@ void main() {
       );
       expect(result.safe, isFalse);
     });
+    test('conflicting business settings do not silently prefer local', () {
+      final result = SafeTenantMerge.merge(
+        {'app_settings': jsonEncode([{'key': 'currency', 'value': 'YER'}])},
+        {'app_settings': jsonEncode([{'key': 'currency', 'value': 'SAR'}])},
+      );
+      expect(result.safe, isFalse);
+      expect(result.conflicts, contains('app_settings/currency'));
+    });
+
   });
 }
