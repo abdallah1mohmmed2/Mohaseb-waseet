@@ -74,3 +74,9 @@
 - أضيف اختبار expectedRevision من revision ledger (مثال revision=4).
 - أضيف اختبار legacy baseline null لضمان fail-closed.
 - اختبارات Firestore transaction الحقيقية بين جهازين تحتاج Emulator أو مشروع اختبار منفصل؛ لم تُجرَ على الإنتاج.
+
+## Firestore Rules — حماية من العملاء القديمة
+- أضيفت قواعد draft تمنع create/update بلا revision صحيح: إنشاء entity revision=1، وتحديث entity يساوي revision الحالي +1.
+- settings_manifest محمي بـ generation monotonic؛ إنشاء generation=1، وتحديث generation الحالي +1.
+- التحديثات على مستندات legacy بلا revision تُرفض؛ لا يسمح بالحذف الفيزيائي من قواعد التطبيق (الحذف tombstone).
+- **لم يتم نشر rules إلى Firebase**. يجب اختبارها على Emulator ثم مراجعة صلاحيات tenant/admin قبل النشر.
