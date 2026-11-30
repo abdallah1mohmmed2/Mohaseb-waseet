@@ -83,3 +83,23 @@
 
 - بعد تأكيد نجاح Transaction، يتم تحديث baseline المحلي إلى revision المتوقع + 1 فقط إذا كان Outbox نفسه (ID والحمولة) ما يزال processing؛ حماية من stale completion.
 - أضيف اختبار للتأكد أن الإقرار الناجح يجعل التعديل التالي على نفس السجل يبدأ من revision الجديد.
+
+## اختبارات Firestore Emulator المضافة — commit e4c34d8e
+
+أضيفت مجموعة اختبارات قواعد Firestore قابلة للتشغيل محليًا وفي GitHub Actions:
+- إنشاء مستند محاسبي يتطلب revision=1 وoperationId.
+- رفض revision غير صحيح أو غياب operationId.
+- تحديث مستند revision=3 إلى 4 مقبول؛ تحديث بنفس revision (stale) أو قفزة إلى 6 مرفوض.
+- رفض تحديث مستند legacy بدون revision.
+- رفض الحذف الفيزيائي.
+- settings_manifest: قبول generation 1 ثم 2، ورفض إعادة generation أو القفز.
+- رفض generation غير صالح عند الإنشاء.
+
+تشغيلها:
+```bash
+npm install
+npx firebase-tools@14.22.0 emulators:exec --only firestore --project demo-mohaseb-waseet "npm test"
+```
+
+تضاف خطوة Emulator إلى GitHub Actions قبل التحليل والاختبارات والبناء. لا تستخدم هذه الاختبارات Firebase الإنتاجي.
+**محدودية:** هذه اختبارات Rules على Emulator وليست Flutter integration test كاملة للـFirestoreSyncTransport transaction. اختبار transaction الحقيقي مع جهازين (وأثر retry/idempotency) لا يزال مطلوبًا؛ لا نعلن اكتمال التزامن multi-device حتى نجاحه.
