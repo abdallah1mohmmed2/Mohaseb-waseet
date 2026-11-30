@@ -142,4 +142,26 @@ void main() {
     expect(row['status'],'processing');
   });
 
+  test('stale upload completion cannot mark a newer payload synced', () async {
+    final repository = SyncOutboxRepository(SqliteStore.instance);
+    final db = await SqliteStore.instance.database;
+    await repository.enqueue(
+      id: 'sales:RACE-1', tenantId: 'tenant-1', entityType: 'sales',
+      entityId: 'RACE-1', operation: 'upsert', payload: {'id': 'RACE-1', 'amount': 10},
+      schemaVersion: 1, deviceId: 'device-1',
+    );
+    final oldRow = (await db.query('sync_outbox', where: 'id = ?', whereArgs: ['sales:RACE-1'])).single;
+    final oldItem = SyncOutboxItem.fromRow(oldRow);
+    await db.update('sync_outbox', {'status': 'processing'}, where: 'id = ?', whereArgs: ['sales:RACE-1']);
+    await repository.enqueue(
+      id: 'sales:RACE-1', tenantId: 'tenant-1', entityType: 'sales',
+      entityId: 'RACE-1', operation: 'upsert', payload: {'id': 'RACE-1', 'amount': 25},
+      schemaVersion: 1, deviceId: 'device-1',
+    );
+    await repository.markSynced([oldItem]);
+    final current = (await db.query('sync_outbox', where: 'id = ?', whereArgs: ['sales:RACE-1'])).single;
+    expect(current['status'], 'pending');
+    expect(current['payload_json'], contains('25'));
+  });
+
 }
