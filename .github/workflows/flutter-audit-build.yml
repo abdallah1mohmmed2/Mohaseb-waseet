@@ -34,6 +34,17 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Set up Node for Firestore rules tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Firestore rules test dependencies
+        run: npm install --ignore-scripts
+
+      - name: Run Firestore Emulator rules tests
+        run: npx --yes firebase-tools@14.22.0 emulators:exec --only firestore --project demo-mohaseb-waseet "npm test"
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
