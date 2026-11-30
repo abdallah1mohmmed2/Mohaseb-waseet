@@ -15,16 +15,16 @@ void main() {
 
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        body: AccountSearchField(
+        body: StatefulBuilder(builder: (context, setState) => AccountSearchField(
           label: 'الحساب',
           options: options,
           selectedKey: selectedKey,
           onSelected: (value) {
-            selectedKey = value;
+            setState(() => selectedKey = value);
             selections.add(value);
           },
           onTextChanged: textChanges.add,
-        ),
+        )),
       ),
     ));
 
@@ -55,15 +55,15 @@ void main() {
 
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        body: AccountSearchField(
+        body: StatefulBuilder(builder: (context, setState) => AccountSearchField(
           label: 'الحساب',
           options: options,
           selectedKey: selectedKey,
           onSelected: (value) {
-            selectedKey = value;
+            setState(() => selectedKey = value);
             selections.add(value);
           },
-        ),
+        )),
       ),
     ));
 
@@ -72,6 +72,6 @@ void main() {
 
     expect(selectedKey, isNull);
     expect(selections, contains(null));
-    expect((tester.widget<TextField>(find.byType(TextField)).controller?.text), '');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller?.text, '');
   });
 }
