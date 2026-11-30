@@ -29,3 +29,31 @@
 1. راقب GitHub Actions على PR #3 للـAnalyze والاختبارات وAPK Debug/Release والـZIP.
 2. أصلح فشل الاختبارات فقط بعد مراجعة سجلاتها.
 3. بعد نجاح CI، أضف Emulator/Integration test للمزامنة على جهازين قبل معالجة السجلات المتعارضة.
+
+
+---
+
+## تقدم تنفيذ الحماية — 30 نوفمبر 2026 (commit 91e06f66)
+
+### تغييرات الكود التي بدأت
+- ترقية SQLite من schema v12 إلى v13.
+- إنشاء جدول محلي `sync_entity_revisions` لحفظ revision السحابي لكل (tenant/entity/entityId) منفصلًا عن بيانات المحاسبة.
+- إضافة عمود `expected_revision` إلى Outbox، مع migration آمنة لقاواعد v12.
+- توسيع `SyncOutboxItem` ليحمل expectedRevision؛ عند enqueue تُقرأ baseline من جدول revision المحلي وتُحفظ مع العملية.
+- السجلات القديمة في Outbox تظل expected_revision=null؛ لا تُعتبر آمنة تلقائيًا.
+
+### التحقق الحالي
+- Commit: `91e06f66a86ffe7e29b9fa2e25abb4b8a98ce3d3`
+- GitHub Actions run 304: queued وقت تحديث الوثيقة.
+- هذا commit هو تأسيس البنية المحلية فقط، **ولا يفعّل Transaction compare-and-set بعد**. Pull لم يربط revision ledger بعد، وTransport ما زال يحتاج استبدال batch.set بمقارنة transaction. لذلك لا تعتبر المزامنة متعددة الأجهزة محمية حتى اكتمال المرحلة التالية.
+
+### المتبقي قبل إعلان الإصلاح
+1. Pull: التقاط cloud revision لكل مستند وحفظه بعد reconciliation/import الناجح فقط.
+2. Outbox: المحافظة على expectedRevision الأصلي عند إعادة enqueue لنفس العملية/الحمولة وعدم ترقية baseline تلقائيًا.
+3. Transport: transaction compare-and-set؛ رفض stale writes وlegacy cloud docs بلا revision، مع idempotency operationId.
+4. Conflict: إبقاء payload محليًا وتسجيل التعارض بوضوح.
+5. Tests: migration v12→v13، revision ledger، جهازين، idempotent retry، stale write، tombstones وsettings.
+6. CI Analyze/Tests/Build؛ لا إعلان نجاح قبل النتيجة.
+
+### ضمانات
+لم يتم نشر Rules أو Functions، ولم يتم لمس Firebase production أو بياناتها. لا reset أو force-merge أو حذف سجلات.
