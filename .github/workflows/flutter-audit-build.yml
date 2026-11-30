@@ -91,15 +91,6 @@ jobs:
         continue-on-error: true
         run: flutter build apk --debug --no-pub --target-platform android-arm64
 
-      - name: Upload built APK if present
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Mohaseb-Waseet-Android-debug
-          path: build/app/outputs/flutter-apk/*.apk
-          if-no-files-found: ignore
-          retention-days: 7
-
       - name: Build Android release APK
         id: release
         continue-on-error: true
@@ -128,13 +119,15 @@ jobs:
           test -s dist/Mohaseb-Waseet-Release.zip
 
       - name: Upload compressed release package
-        if: always()
+        id: artifact
+        if: steps.release.outcome == 'success'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: Mohaseb-Waseet-Android-Release-ZIP
           path: dist/Mohaseb-Waseet-Release.zip
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
 
       - name: Report diagnostic results
         if: always()
@@ -143,6 +136,7 @@ jobs:
           TESTS: ${{ steps.tests.outcome }}
           BUILD: ${{ steps.apk.outcome }}
           RELEASE: ${{ steps.release.outcome }}
+          ARTIFACT: ${{ steps.artifact.outcome }}
         shell: bash
         run: |
           {
@@ -152,6 +146,10 @@ jobs:
             echo "- Android debug APK build: $BUILD"
             echo "- Android release APK build: $RELEASE"
             echo "- Release ZIP: dist/Mohaseb-Waseet-Release.zip"
+            echo "- Artifact upload: ${ARTIFACT:-skipped}"
+            if [ "${ARTIFACT:-skipped}" != "success" ]; then
+              echo "::warning::Build/package succeeded but GitHub artifact upload was unavailable (possibly quota)."
+            fi
             echo "- Flutter: 3.50.0"
           } >> "$GITHUB_STEP_SUMMARY"
           test "$ANALYZE" = success && test "$TESTS" = success && test "$BUILD" = success && test "$RELEASE" = success
