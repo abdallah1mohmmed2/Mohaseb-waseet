@@ -12,6 +12,10 @@ on:
       - 'android/**'
       - 'docs/**'
       - 'firestore.rules'
+      - 'firestore.rules.test.js'
+      - 'firebase.json'
+      - 'package.json'
+      - 'package-lock.json'
   pull_request:
     branches: ['**']
   workflow_dispatch:
