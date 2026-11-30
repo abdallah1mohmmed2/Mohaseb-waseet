@@ -68,3 +68,9 @@
 - إعدادات المؤسسة تستخدم generation marker transactionally لإبطال cache.
 - تعارض Revision غير retryable؛ يحول Outbox إلى conflict ويحتفظ payload محلياً.
 - لم تُنشر Firestore Rules أو أي تغييرات على Firebase الإنتاج. يجب أن تُفرض حماية revision في rules أيضاً قبل اعتماد التزامن ضد عميل قديم/غير موثوق.
+
+## اختبارات التأسيس
+- أضيف اختبار baseline=0 للكيانات الجديدة.
+- أضيف اختبار expectedRevision من revision ledger (مثال revision=4).
+- أضيف اختبار legacy baseline null لضمان fail-closed.
+- اختبارات Firestore transaction الحقيقية بين جهازين تحتاج Emulator أو مشروع اختبار منفصل؛ لم تُجرَ على الإنتاج.

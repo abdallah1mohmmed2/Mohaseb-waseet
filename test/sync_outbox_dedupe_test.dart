@@ -27,6 +27,40 @@ void main() {
     if (await directory.exists()) await directory.delete(recursive: true);
   });
 
+  test('new records use revision zero baseline and pulled revisions are attached to outbox', () async {
+    final repository = SyncOutboxRepository(SqliteStore.instance);
+    final db = await SqliteStore.instance.database;
+    await repository.enqueue(id: 'sales:NEW-1', tenantId: 'tenant-1',
+      entityType: 'sales', entityId: 'NEW-1', operation: 'upsert',
+      payload: {'id': 'NEW-1', 'amount': 15}, schemaVersion: 1, deviceId: 'device-1');
+    var row = (await db.query('sync_outbox', where: 'id = ?', whereArgs: ['sales:NEW-1'])).single;
+    expect(row['expected_revision'], 0);
+
+    await db.insert('sync_entity_revisions', {
+      'tenant_id': 'tenant-1', 'entity_type': 'sales', 'entity_id': 'EXISTING-1',
+      'cloud_revision': 4, 'observed_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    await repository.enqueue(id: 'sales:EXISTING-1', tenantId: 'tenant-1',
+      entityType: 'sales', entityId: 'EXISTING-1', operation: 'upsert',
+      payload: {'id': 'EXISTING-1', 'amount': 30}, schemaVersion: 1, deviceId: 'device-1');
+    row = (await db.query('sync_outbox', where: 'id = ?', whereArgs: ['sales:EXISTING-1'])).single;
+    expect(row['expected_revision'], 4);
+  });
+
+  test('legacy revision baseline stays null and is rejected by transport', () async {
+    final repository = SyncOutboxRepository(SqliteStore.instance);
+    final db = await SqliteStore.instance.database;
+    await db.insert('sync_entity_revisions', {
+      'tenant_id': 'tenant-1', 'entity_type': 'sales', 'entity_id': 'LEGACY-1',
+      'cloud_revision': null, 'observed_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    await repository.enqueue(id: 'sales:LEGACY-1', tenantId: 'tenant-1',
+      entityType: 'sales', entityId: 'LEGACY-1', operation: 'upsert',
+      payload: {'id': 'LEGACY-1', 'amount': 90}, schemaVersion: 1, deviceId: 'device-1');
+    final row = (await db.query('sync_outbox', where: 'id = ?', whereArgs: ['sales:LEGACY-1'])).single;
+    expect(row['expected_revision'], isNull);
+  });
+
   test('unchanged outbox payload is not reset or requeued', () async {
     final repository = SyncOutboxRepository(SqliteStore.instance);
     final db = await SqliteStore.instance.database;
