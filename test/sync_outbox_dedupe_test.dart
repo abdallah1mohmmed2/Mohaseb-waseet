@@ -27,6 +27,26 @@ void main() {
     if (await directory.exists()) await directory.delete(recursive: true);
   });
 
+  test('successful acknowledgement advances local baseline for next edit', () async {
+    final repository = SyncOutboxRepository(SqliteStore.instance);
+    final db = await SqliteStore.instance.database;
+    await repository.enqueue(id: 'sales:ACK-1', tenantId: 'tenant-1',
+      entityType: 'sales', entityId: 'ACK-1', operation: 'upsert',
+      payload: {'id': 'ACK-1', 'amount': 5}, schemaVersion: 1, deviceId: 'device-1');
+    await db.update('sync_outbox', {'status': 'processing'},
+      where: 'id = ?', whereArgs: ['sales:ACK-1']);
+    final item = SyncOutboxItem.fromRow((await db.query('sync_outbox',
+      where: 'id = ?', whereArgs: ['sales:ACK-1'])).single);
+    await repository.markSynced([item]);
+    await repository.enqueue(id: 'sales:ACK-1', tenantId: 'tenant-1',
+      entityType: 'sales', entityId: 'ACK-1', operation: 'upsert',
+      payload: {'id': 'ACK-1', 'amount': 8}, schemaVersion: 1, deviceId: 'device-1');
+    final row = (await db.query('sync_outbox', where: 'id = ?',
+      whereArgs: ['sales:ACK-1'])).single;
+    expect(row['expected_revision'], 1);
+    expect(row['status'], 'pending');
+  });
+
   test('new records use revision zero baseline and pulled revisions are attached to outbox', () async {
     final repository = SyncOutboxRepository(SqliteStore.instance);
     final db = await SqliteStore.instance.database;

@@ -248,12 +248,23 @@ class SyncOutboxRepository {
     final db = await store.database;
     await db.transaction((tx) async {
       for (final item in list) {
-        await tx.update(
+        final changed = await tx.update(
           'sync_outbox',
           {'status': 'synced', 'last_error': '', 'next_attempt_at': null, 'processing_started_at': null},
           where: "id = ? AND status = 'processing' AND payload_json = ?",
           whereArgs: [item.id, item.payloadJson],
         );
+        // Advance local baseline only if this exact payload was acknowledged.
+        // Stale completions must never update revision metadata for newer edits.
+        if (changed == 1 && item.expectedRevision != null) {
+          await tx.insert('sync_entity_revisions', {
+            'tenant_id': item.tenantId,
+            'entity_type': item.entityType,
+            'entity_id': item.entityId,
+            'cloud_revision': item.expectedRevision! + 1,
+            'observed_at': DateTime.now().toUtc().toIso8601String(),
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
       }
     });
   }
