@@ -19,7 +19,7 @@ class SqliteStore {
   SqliteStore._();
   static final SqliteStore instance = SqliteStore._();
 
-  static const relationalVersion = 12;
+  static const relationalVersion = 13;
   Database? _db;
 
   Future<void> runTransaction(
@@ -52,6 +52,7 @@ class SqliteStore {
         await _createDocumentsTable(db);
         await _createRelationalSchema(db);
         await _createSyncSchema(db);
+        await _createSyncRevisionSchema(db);
         await _createTenantSchema(db);
         await _createFiscalSchema(db);
         await _createFirebaseUsageSchema(db);
@@ -100,6 +101,10 @@ class SqliteStore {
           }
           if (oldVersion < 12) {
             await _addSyncStateColumnIfMissing(tx, 'settings_manifest_revision', "TEXT NOT NULL DEFAULT ''");
+          }
+          if (oldVersion < 13) {
+            await _addTableColumnIfMissing(tx, 'sync_outbox', 'expected_revision', 'INTEGER');
+            await _createSyncRevisionSchema(tx);
           }
           await _setSchemaVersion(tx, newVersion);
         });
@@ -226,6 +231,7 @@ class SqliteStore {
       status TEXT NOT NULL DEFAULT 'pending',
       last_error TEXT NOT NULL DEFAULT '',
       processing_started_at TEXT,
+      expected_revision INTEGER,
       UNIQUE(tenant_id, entity_type, entity_id, operation)
     )''');
     await db.execute('''CREATE TABLE IF NOT EXISTS sync_state(
@@ -238,6 +244,20 @@ class SqliteStore {
     )''');
     await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_sync_outbox_pending ON sync_outbox(status, next_attempt_at, created_at)');
+  }
+
+  /// Cloud revision baseline per synced entity. This metadata is local-only and
+  /// must never be included in accounting exports or business payloads.
+  Future<void> _createSyncRevisionSchema(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS sync_entity_revisions(
+      tenant_id TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      cloud_revision INTEGER,
+      observed_at TEXT NOT NULL,
+      PRIMARY KEY(tenant_id, entity_type, entity_id)
+    )''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_entity_revisions_tenant ON sync_entity_revisions(tenant_id)');
   }
 
   Future<void> _createFiscalSchema(DatabaseExecutor db) async {

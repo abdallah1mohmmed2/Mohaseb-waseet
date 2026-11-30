@@ -21,6 +21,7 @@ class SyncOutboxItem {
     required this.createdAt,
     required this.attempts,
     required this.status,
+    this.expectedRevision,
   });
 
   final String id;
@@ -34,6 +35,8 @@ class SyncOutboxItem {
   final DateTime createdAt;
   final int attempts;
   final SyncItemStatus status;
+  /// Cloud revision observed before this local edit; null means no safe baseline.
+  final int? expectedRevision;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -46,6 +49,7 @@ class SyncOutboxItem {
         'deviceId': deviceId,
         'createdAt': createdAt.toUtc().toIso8601String(),
         'attempts': attempts,
+        'expectedRevision': expectedRevision,
       };
 
   static SyncOutboxItem fromRow(Map<String, Object?> row) {
@@ -62,6 +66,7 @@ class SyncOutboxItem {
       createdAt: DateTime.tryParse('${row['created_at']}') ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       attempts: (row['attempts'] as num?)?.toInt() ?? 0,
+      expectedRevision: (row['expected_revision'] as num?)?.toInt(),
       status: SyncItemStatus.values.firstWhere(
         (value) => value.name == status,
         orElse: () => SyncItemStatus.pending,
@@ -126,6 +131,16 @@ class SyncOutboxRepository {
   }) async {
     final db = executor ?? await store.database;
     final payloadJson = _canonicalJson(payload);
+    final revisionRows = await db.query(
+      'sync_entity_revisions',
+      columns: ['cloud_revision'],
+      where: 'tenant_id = ? AND entity_type = ? AND entity_id = ?',
+      whereArgs: [tenantId, entityType, entityId],
+      limit: 1,
+    );
+    final expectedRevision = revisionRows.isEmpty
+        ? null
+        : (revisionRows.first['cloud_revision'] as num?)?.toInt();
     final existing = await db.query(
       'sync_outbox',
       where: 'id = ? AND tenant_id = ?',
@@ -172,6 +187,7 @@ class SyncOutboxRepository {
         'status': 'pending',
         'processing_started_at': null,
         'last_error': '',
+        'expected_revision': expectedRevision,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
