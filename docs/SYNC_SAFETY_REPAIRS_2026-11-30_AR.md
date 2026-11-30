@@ -103,3 +103,22 @@ npx firebase-tools@14.22.0 emulators:exec --only firestore --project demo-mohase
 
 تضاف خطوة Emulator إلى GitHub Actions قبل التحليل والاختبارات والبناء. لا تستخدم هذه الاختبارات Firebase الإنتاجي.
 **محدودية:** هذه اختبارات Rules على Emulator وليست Flutter integration test كاملة للـFirestoreSyncTransport transaction. اختبار transaction الحقيقي مع جهازين (وأثر retry/idempotency) لا يزال مطلوبًا؛ لا نعلن اكتمال التزامن multi-device حتى نجاحه.
+## استكمال اختبارات المعاملات وخطة السجلات القديمة — 1 ديسمبر 2026
+
+### اختبارات Emulator إضافية
+- اختبار Transaction متزامنتين من عميلين باستخدام نفس expectedRevision؛ يجب أن تنجح واحدة فقط وتُرفض الثانية بتعارض revision، مع بقاء revision=2 وعدم ضياع تحديث.
+- اختبار retry للعملية نفسها operationId بعد نجاح أول commit؛ يجب أن يرجع المسار idempotent دون زيادة revision أو تكرار أثر العملية.
+- الاختبارات تستخدم Firestore Emulator فقط ولا تتصل بالإنتاج.
+
+**تنبيه نطاق الاختبار:** الاختبارات تعيد تمثيل مقارنة revision داخل transaction باستخدام Firestore JS SDK، وتثبت سلوك معاملات Emulator وقواعد revision. ليست Flutter integration test تستدعي FirestoreSyncTransport Dart مباشرة؛ لذلك تظل تلك الطبقة بحاجة إلى اختبار منفصل أو harness موثوق.
+
+### التعامل مع مستندات Firestore القديمة بلا revision
+- لا تتم إضافة revision تلقائيًا من التطبيق ولا قبول overwrite.
+- قبل migration: نسخة احتياطية/export من المؤسسة، حصر المستندات legacy، ومقارنة مع قاعدة SQLite المحلية/سجلات Outbox عند توفرها.
+- لا تُرقّى إلا المستندات التي تم التحقق من مصدرها ونسختها. تُسجل قائمة IDs، revision الجديد، وتاريخ migration.
+- أي مستند غير محسوم يبقى بلا revision ويظل fail-closed، ويحتاج مراجعة يدوية قبل السماح بمزامنته.
+- migration يجب أن تكون أداة إدارية منفصلة، idempotent، تعمل على مؤسسة واحدة في كل مرة، وتُختبر على Emulator ونسخة بيانات غير إنتاجية أولًا. لا تنفذها قواعد التطبيق ولا هذه الاختبارات.
+- لا توجد migration إنتاجية ضمن هذا العمل، ولا تم تغيير أو حذف أي بيانات Firebase.
+
+### الحالة
+اختبارات concurrency وidempotent retry أضيفت إلى suite. يلزم انتظار CI والتحقق من نتائج Emulator وFlutter والتحليل والبناء قبل إعلان نجاحها.
