@@ -963,7 +963,8 @@ class _SalePartySearchFieldState extends State<_SalePartySearchField> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.resetToken != widget.resetToken) {
       controller.clear();
-    } else if (oldWidget.selectedId != widget.selectedId)
+    } else if (oldWidget.selectedId != widget.selectedId &&
+        widget.selectedId != null && widget.selectedId!.isNotEmpty)
       controller.text = widget.parties
               .where((party) => party.id == widget.selectedId)
               .firstOrNull
@@ -1004,6 +1005,13 @@ class _SalePartySearchFieldState extends State<_SalePartySearchField> {
                   focusNode: fieldFocusNode,
                   onChanged: (value) {
                     widget.onTextChanged?.call(value);
+                    final selectedParty = widget.parties
+                        .where((party) => party.id == widget.selectedId)
+                        .firstOrNull;
+                    if (selectedParty != null &&
+                        selectedParty.name != value.trim()) {
+                      widget.onSelected('');
+                    }
                     setState(() {});
                   },
                   onEditingComplete: () => _handleExit(textController.text),
