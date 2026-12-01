@@ -6806,7 +6806,7 @@ class _MonthlyFinancialReportPageState
     final taxes = sales.fold<double>(0, (sum, s) => sum + s.taxes);
     final fees =
         sales.fold<double>(0, (sum, s) => sum + s.fees + s.customerFee);
-    final manualTaxes = AdvancedStore.instance.dailyTaxes
+    final manualTaxes = app.dailyTaxes
         .where((tax) => inRange(tax.createdAt))
         .fold<double>(0, (sum, tax) => sum + tax.amount);
     final paid = payments.fold<double>(0, (sum, p) => sum + p.amount);
