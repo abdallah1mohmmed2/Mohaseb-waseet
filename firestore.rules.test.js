@@ -2,7 +2,7 @@ const { before, after, beforeEach, test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, setDoc, updateDoc, deleteDoc, getDoc } = require('firebase/firestore');
+const { doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction } = require('firebase/firestore');
 
 const PROJECT_ID = 'demo-mohaseb-waseet';
 const TENANT = 'tenant-test';
@@ -77,4 +77,50 @@ test('settings manifest rejects invalid initial generation', async () => {
   const db = memberDb();
   const ref = doc(db, 'tenants', TENANT, 'settings', 'settings_manifest');
   await assertFails(setDoc(ref, { generation: 3, revision: '3' }));
+});
+
+test('emulator transaction compare-and-set: concurrent stale writers cannot both win', async () => {
+  const db = memberDb();
+  const ref = doc(db, 'tenants', TENANT, 'sales', 'race-sale');
+  await assertSucceeds(setDoc(ref, { amount: 10, revision: 1, _sync: { operationId: 'seed' } }));
+  const writer = (operationId, amount) => runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    const revision = snap.data().revision;
+    if (revision !== 1) throw new Error('REVISION_CONFLICT');
+    tx.set(ref, { amount, revision: revision + 1, _sync: { operationId } });
+  });
+  const results = await Promise.allSettled([writer('race-a', 20), writer('race-b', 30)]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1, 'exactly one stale-baseline writer must succeed');
+  assert.equal(results.filter(r => r.status === 'rejected').length, 1);
+  const finalDoc = await getDoc(ref);
+  assert.equal(finalDoc.data().revision, 2);
+  assert.ok([20, 30].includes(finalDoc.data().amount));
+});
+
+test('same operationId retry is idempotent and does not advance settings manifest again', async () => {
+  const db = memberDb();
+  const entityRef = doc(db, 'tenants', TENANT, 'settings', 'test-setting');
+  const manifestRef = doc(db, 'tenants', TENANT, 'settings', 'settings_manifest');
+  await assertSucceeds(setDoc(manifestRef, { generation: 1, revision: '1' }));
+  const apply = async () => runTransaction(db, async (tx) => {
+    const current = await tx.get(entityRef);
+    if (current.exists() && current.data()._sync?.operationId === 'same-operation') return false;
+    const rev = current.exists() ? current.data().revision : 0;
+    tx.set(entityRef, { value: 'value', revision: rev + 1, _sync: { operationId: 'same-operation' } });
+    return true;
+  });
+  const first = await apply();
+  if (first) await runTransaction(db, async tx => {
+    const manifest = await tx.get(manifestRef);
+    const generation = manifest.data().generation;
+    tx.set(manifestRef, { generation: generation + 1, revision: String(generation + 1) });
+  });
+  const retry = await apply();
+  if (retry) await runTransaction(db, async tx => {
+    const manifest = await tx.get(manifestRef);
+    const generation = manifest.data().generation;
+    tx.set(manifestRef, { generation: generation + 1, revision: String(generation + 1) });
+  });
+  assert.equal((await getDoc(entityRef)).data().revision, 1);
+  assert.equal((await getDoc(manifestRef)).data().generation, 2);
 });
