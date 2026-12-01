@@ -92,7 +92,20 @@ jobs:
         run: flutter test --no-pub --reporter expanded
 
       - name: Resolve production-only Flutter dependencies before APK builds
-        run: flutter pub get --no-dev
+        shell: bash
+        run: |
+          # Dart Pub removed the historical --no-dev flag. Temporarily resolve
+          # from a manifest without dev_dependencies so integration_test is not
+          # included in the production Android plugin registrant.
+          cp pubspec.yaml "$RUNNER_TEMP/pubspec-with-dev-dependencies.yaml"
+          awk '
+            /^dev_dependencies:/ { skip = 1; next }
+            /^flutter:/ { skip = 0 }
+            !skip { print }
+          ' pubspec.yaml > "$RUNNER_TEMP/pubspec-production.yaml"
+          cp "$RUNNER_TEMP/pubspec-production.yaml" pubspec.yaml
+          flutter pub get
+          cp "$RUNNER_TEMP/pubspec-with-dev-dependencies.yaml" pubspec.yaml
 
       - name: Select preinstalled Android NDK
         shell: bash
