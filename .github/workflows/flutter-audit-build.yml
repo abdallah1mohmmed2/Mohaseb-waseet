@@ -191,7 +191,7 @@ jobs:
   native_firestore_integration:
     name: Firestore Flutter SDK emulator integration
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -239,6 +239,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          emulator-boot-timeout: 1200
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -camera-back none -memory 2048 -cores 2 -partition-size 2048
           disable-animations: true
           script: |
