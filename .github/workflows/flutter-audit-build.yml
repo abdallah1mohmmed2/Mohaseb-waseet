@@ -91,6 +91,9 @@ jobs:
         continue-on-error: true
         run: flutter test --no-pub --reporter expanded
 
+      - name: Resolve production-only Flutter dependencies before APK builds
+        run: flutter pub get --no-dev
+
       - name: Select preinstalled Android NDK
         shell: bash
         run: |
@@ -204,11 +207,11 @@ jobs:
       - name: Run Firestore native SDK integration on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -no-audio -no-boot-anim -camera-back none -partition-size 4096
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -camera-back none -memory 2048 -cores 2 -partition-size 2048
           disable-animations: true
           script: |
             npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "flutter test integration_test/firestore_sync_transport_emulator_test.dart"
