@@ -11,6 +11,7 @@ import 'fiscal_archive_viewer_page.dart';
 import 'accounting_books_pages.dart';
 import '../../../core/store/app_store.dart';
 import '../../../core/advanced/advanced_store.dart';
+import '../../../core/reports/broker_net_income_calculation.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/future_animations.dart';
 import '../../../core/widgets/global_quick_access_overlay.dart';
@@ -943,7 +944,11 @@ class _FinancialKpiPanelState extends State<_FinancialKpiPanel> {
     final taxes = salesTaxes + manualTaxes;
     final fees = sales.fold<double>(
         0, (sum, item) => sum + item.fees + item.customerFee);
-    final net = salesTotal - fees - taxes - expenseTotal;
+    final net = calculateBrokerNetIncome(
+        commissionIncome: fees,
+        operatingTaxes: manualTaxes,
+        expenses: expenseTotal,
+      );
     double dueOnUs = 0, dueToOthers = 0;
     for (final party in store.parties.where((p) => p.active)) {
       final balance = store.balanceForParty(party.id);
@@ -1006,7 +1011,7 @@ class _FinancialKpiPanelState extends State<_FinancialKpiPanel> {
                 metric('الضرائب التراكمية', taxes, Colors.purple,
                     Icons.receipt_long),
                 metric(
-                    'صافي النتيجة',
+                    'صافي دخل الوسيط',
                     net,
                     net >= 0 ? Colors.green : Colors.red,
                     Icons.assessment_outlined),
