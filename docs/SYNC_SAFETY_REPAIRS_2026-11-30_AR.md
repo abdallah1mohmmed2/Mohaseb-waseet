@@ -151,3 +151,13 @@ npx firebase-tools@14.22.0 emulators:exec --only firestore --project demo-mohase
 - أضيفت ملفات قواعد/إعداد Emulator خاصة بالاختبار: `firestore.integration.rules` و`firebase.integration.json`. قواعد الاختبار تسمح بالكتابة للمستخدم المسجل فقط **للمحاكي وحده**؛ لا تستخدم أو تنشر هذه القواعد للإنتاج. قواعد الإنتاج `firestore.rules` لم تتغير.
 - أضيف job مستقل إلى GitHub Actions يشغل Android emulator API 35 وFirebase Auth/Firestore Emulators ثم اختبار Integration.
 - لا يعد اختبار emulator ناجحًا حتى يظهر job الجديد completed/success على commit المحدث. وهو اختبار SDK حقيقي ضد Emulator، لكنه لا يغني عن اختبار أجهزة فعلية وشبكة متقطعة في مرحلة قبول المزامنة.
+
+
+## تحليل فشل Native Emulator CI وإصلاحه — 1 ديسمبر 2026
+
+- فشل job `Firestore Flutter SDK emulator integration` بسبب **مساحة userdata partition التي طلبها Android Emulator**: كان يطلب 7372.80 MB بينما المساحة المتاحة في مجلد AVD هي 6370.91 MB. لم يصل الاختبار إلى تشغيل Flutter أو Firebase Emulator؛ لذلك هذا فشل بيئة تشغيل emulator وليس فشل اختبار CAS.
+- عدلنا خيار تشغيل emulator بإضافة `-partition-size 4096` لإنشاء userdata أصغر (4GB) لتناسب المساحة المتاحة في runner.
+- التعديل على Workflow فقط، دون تغييرات Firebase production أو Rules الإنتاجية.
+- Run السابق: `46651781817` — Native integration job فشل boot؛ Job التحليل والاختبارات بدأ build APK.
+- Commit إصلاح CI: `a3a2fb6ad3f9ff9007cd05dda0c853c9c3546c74`.
+- **التحقق بعد الإصلاح:** ينتظر تشغيل Actions على commit الجديد؛ لا نعلن نجاح اختبار Native Emulator حتى إكماله بنجاح.
