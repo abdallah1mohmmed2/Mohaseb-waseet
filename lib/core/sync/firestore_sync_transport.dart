@@ -29,6 +29,7 @@ class FirestoreSyncTransport implements SyncTransport {
       final watch=Stopwatch()..start();
       final ref=firestore.collection('tenants').doc(tenantId).collection(item.entityType).doc(item.entityId);
       try {
+        var alreadyApplied = false;
         if(item.expectedRevision==null) throw const SyncTransportException(
           code:'REVISION_BASELINE_MISSING',
           message:'لا توجد نسخة مرجعية آمنة لهذا السجل؛ تم منع الرفع لحماية البيانات.',retryable:false);
@@ -39,7 +40,10 @@ class FirestoreSyncTransport implements SyncTransport {
         await firestore.runTransaction((transaction) async {
           final current=await transaction.get(ref);
           final data=current.data();
-          if(current.exists && data?['_sync'] is Map && (data!['_sync'] as Map)['operationId']==item.id) return;
+          if(current.exists && data?['_sync'] is Map && (data!['_sync'] as Map)['operationId']==item.id) {
+            alreadyApplied = true;
+            return;
+          }
           final rev=data?['revision'];
           if(current.exists && rev is! int) throw const SyncTransportException(
             code:'LEGACY_REVISION_CONFLICT',message:'المستند السحابي قديم بلا رقم نسخة؛ تم رفض الكتابة لحمايته.',retryable:false);
@@ -48,7 +52,9 @@ class FirestoreSyncTransport implements SyncTransport {
             message:'تعارض تعديل: النسخة السحابية تغيرت (المتوقعة ${item.expectedRevision}، الحالية $actual).',retryable:false);
           transaction.set(ref,{...payload,'revision':actual+1,'serverReceivedAt':FieldValue.serverTimestamp()},SetOptions(merge:true));
         });
-        if(item.entityType=='settings') await firestore.runTransaction((transaction) async {
+        // A retry that finds the same operationId is a no-op; don't advance the
+        // settings manifest again for an already-applied entity operation.
+        if(item.entityType=='settings' && !alreadyApplied) await firestore.runTransaction((transaction) async {
           final manifestRef=rootSettingsManifestRef(tenantId);
           final current=await transaction.get(manifestRef);
           final generation=(current.data()?['generation'] as num?)?.toInt()??0;
