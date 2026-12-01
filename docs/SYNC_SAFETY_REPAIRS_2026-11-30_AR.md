@@ -122,3 +122,10 @@ npx firebase-tools@14.22.0 emulators:exec --only firestore --project demo-mohase
 
 ### الحالة
 اختبارات concurrency وidempotent retry أضيفت إلى suite. يلزم انتظار CI والتحقق من نتائج Emulator وFlutter والتحليل والبناء قبل إعلان نجاحها.
+
+
+## إصلاح retry لإعدادات المؤسسة — 1 ديسمبر 2026
+- اكتُشف أن إعادة محاولة Outbox التي تجد `operationId` نفسه وتُعتبر idempotent كانت لا تزال ترفع `settings_manifest.generation` مرة أخرى بعد Transaction المستند.
+- تم تعديل `FirestoreSyncTransport` ليحدد `alreadyApplied` داخل transaction، ويمنع زيادة manifest عند retry الذي لم يكتب المستند مجددًا.
+- أضيفت اختبارات Emulator: متنافسان بنفس baseline Revision؛ يجب أن ينجح واحد فقط. واختبار إعادة العملية ذات `operationId` نفسه مع ضمان عدم تكرار زيادة manifest.
+- الاختبارات emulator-level تنفذ CAS contract بواسطة JS SDK؛ لا تزال ليست Flutter integration test تستدعي Dart transport مباشرة. لا نبالغ في ضمان الاختبار.
