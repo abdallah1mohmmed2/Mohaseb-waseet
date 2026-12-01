@@ -141,3 +141,13 @@ npx firebase-tools@14.22.0 emulators:exec --only firestore --project demo-mohase
 ### تحقق CI لهذه الإضافة
 - أضيفت dependency الاختبار إلى `pubspec.yaml`؛ يجب أن يولد CI/Flutter Pub lock resolution تحديث lockfile عند `flutter pub get`.
 - لا تعتبر الاختبارات ناجحة إلا بعد ظهور نتائج run على commit الجديد.
+
+
+## اختبار Native Flutter/Firestore Emulator — 1 ديسمبر 2026
+
+- أضيف `integration_test/firestore_sync_transport_emulator_test.dart` لتشغيل `FirestoreSyncTransport` على Android emulator مع Firebase Auth وFirestore Emulator، أي عبر Firebase Flutter Native SDK وليس Fake.
+- الاختبار ينشئ عميلين Firebase منفصلين، يرسل العميل الأول إنشاء سجل Revision=1، ثم يحاول العميل الثاني الكتابة على baseline=0 ويجب أن يحصل على `REVISION_CONFLICT` مع بقاء القيمة الأولى.
+- يختبر كذلك إعادة إرسال عملية إعدادات بنفس operationId؛ المتوقع ألا يتكرر تحديث manifest (generation يبقى 4 بعد إعادة الإرسال).
+- أضيفت ملفات قواعد/إعداد Emulator خاصة بالاختبار: `firestore.integration.rules` و`firebase.integration.json`. قواعد الاختبار تسمح بالكتابة للمستخدم المسجل فقط **للمحاكي وحده**؛ لا تستخدم أو تنشر هذه القواعد للإنتاج. قواعد الإنتاج `firestore.rules` لم تتغير.
+- أضيف job مستقل إلى GitHub Actions يشغل Android emulator API 35 وFirebase Auth/Firestore Emulators ثم اختبار Integration.
+- لا يعد اختبار emulator ناجحًا حتى يظهر job الجديد completed/success على commit المحدث. وهو اختبار SDK حقيقي ضد Emulator، لكنه لا يغني عن اختبار أجهزة فعلية وشبكة متقطعة في مرحلة قبول المزامنة.
