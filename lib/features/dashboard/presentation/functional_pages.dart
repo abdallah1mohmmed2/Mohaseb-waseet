@@ -13,6 +13,7 @@ import '../../../core/advanced/advanced_store.dart';
 import '../../../core/reports/report_export_service.dart';
 import '../../../core/reports/report_cache.dart';
 import '../../../core/reports/daily_closing_service.dart';
+import '../../../core/reports/broker_net_income_calculation.dart';
 import '../../../core/reports/unified_pdf_service.dart';
 import '../../../core/messaging/customer_messaging_service.dart';
 import '../../../core/backup/local_backup_service.dart';
@@ -6732,7 +6733,7 @@ class _MonthlyFinancialReportPageState
       ('المصروفات', current.expenses, previous.expenses),
       ('الضرائب', current.taxes, previous.taxes),
       ('العمولات', current.fees, previous.fees),
-      ('صافي النتيجة', current.net, previous.net),
+      ('صافي دخل الوسيط', current.net, previous.net),
     ];
     return ReportTable(
       title: 'التقرير المالي الشهري ${currentMonth.month}/${currentMonth.year}',
@@ -6805,6 +6806,9 @@ class _MonthlyFinancialReportPageState
     final taxes = sales.fold<double>(0, (sum, s) => sum + s.taxes);
     final fees =
         sales.fold<double>(0, (sum, s) => sum + s.fees + s.customerFee);
+    final manualTaxes = AdvancedStore.instance.dailyTaxes
+        .where((tax) => inRange(tax.createdAt))
+        .fold<double>(0, (sum, tax) => sum + tax.amount);
     final paid = payments.fold<double>(0, (sum, p) => sum + p.amount);
     final expensesTotal = expenses.fold<double>(0, (sum, e) => sum + e.amount);
     return _MonthlySnapshot(
@@ -6813,7 +6817,11 @@ class _MonthlyFinancialReportPageState
         expenses: expensesTotal,
         taxes: taxes,
         fees: fees,
-        net: gross - fees - taxes - expensesTotal,
+        net: calculateBrokerNetIncome(
+          commissionIncome: fees,
+          operatingTaxes: manualTaxes,
+          expenses: expensesTotal,
+        ),
         salesCount: sales.length,
         paymentsCount: payments.length,
         expensesCount: expenses.length);
