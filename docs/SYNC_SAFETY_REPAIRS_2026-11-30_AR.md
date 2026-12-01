@@ -161,3 +161,12 @@ npx firebase-tools@14.22.0 emulators:exec --only firestore --project demo-mohase
 - Run السابق: `46651781817` — Native integration job فشل boot؛ Job التحليل والاختبارات بدأ build APK.
 - Commit إصلاح CI: `a3a2fb6ad3f9ff9007cd05dda0c853c9c3546c74`.
 - **التحقق بعد الإصلاح:** ينتظر تشغيل Actions على commit الجديد؛ لا نعلن نجاح اختبار Native Emulator حتى إكماله بنجاح.
+
+
+## إصلاحات فشل CI اللاحق — 1 ديسمبر 2026
+
+- أظهر Run `46654615160` أن تحليل Dart واختبارات Flutter وبناء Debug نجحت، لكن بناء Release فشل لأن `GeneratedPluginRegistrant.java` حاول تسجيل `integration_test` رغم أنه اعتماد مخصص للاختبارات. أضفنا خطوة `flutter pub get --no-dev` بعد انتهاء التحليل والاختبارات وقبل بناء APK حتى لا تدخل إضافات الاختبار في حزمة التطبيق.
+- فشل Native Emulator job قبل تشغيل الاختبار بسبب عدم ظهور `emulator-5554` وانتهاء مهلة الإقلاع. خُفّض API إلى 34، وضُبطت ذاكرة المحاكي إلى 2GB ونواتين، وقُلل partition إلى 2GB مع إيقاف snapshot ومسح بيانات AVD عند الإنشاء.
+- التغييرات في CI فقط؛ لا تعديل على كود الإنتاج أو قواعد Firebase الإنتاجية.
+- Commit: `ff9116c4a765e543056acb6a45e74326b99df66e`.
+- نتيجة التحقق من الإصلاحات: بانتظار GitHub Actions على هذا commit؛ لم نعتبر البناء أو اختبار المحاكي ناجحاً بعد.
