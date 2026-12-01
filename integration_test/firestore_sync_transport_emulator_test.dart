@@ -38,6 +38,10 @@ void main() {
   late FirebaseAuth auth;
   late FirebaseFirestore firestore;
   late FirestoreSyncTransport transport;
+  late FirebaseApp secondApp;
+  late FirebaseAuth secondAuth;
+  late FirebaseFirestore secondFirestore;
+  late FirestoreSyncTransport secondTransport;
 
   setUpAll(() async {
     app = await Firebase.initializeApp(
@@ -56,10 +60,29 @@ void main() {
     firestore.useFirestoreEmulator('10.0.2.2', 8080);
     firestore.settings = const Settings(persistenceEnabled: false);
     transport = FirestoreSyncTransport(firestore: firestore, auth: auth);
+
+    secondApp = await Firebase.initializeApp(
+      name: 'sync-native-client-b',
+      options: const FirebaseOptions(
+        apiKey: 'emulator-test-api-key',
+        appId: '1:123456789:android:integrationtest-b',
+        messagingSenderId: '123456789',
+        projectId: 'demo-mohaseb-waseet',
+      ),
+    );
+    secondAuth = FirebaseAuth.instanceFor(app: secondApp);
+    await secondAuth.useAuthEmulator('10.0.2.2', 9099);
+    await secondAuth.signInAnonymously();
+    secondFirestore = FirebaseFirestore.instanceFor(app: secondApp, databaseId: 'default');
+    secondFirestore.useFirestoreEmulator('10.0.2.2', 8080);
+    secondFirestore.settings = const Settings(persistenceEnabled: false);
+    secondTransport = FirestoreSyncTransport(firestore: secondFirestore, auth: secondAuth);
   });
 
   tearDownAll(() async {
     await auth.signOut();
+    await secondAuth.signOut();
+    await secondApp.delete();
     await app.delete();
   });
 
@@ -82,7 +105,7 @@ void main() {
       payload: {'id': 'native-cas-sale', 'amount': 999},
     );
     await expectLater(
-      transport.push([stale]),
+      secondTransport.push([stale]),
       throwsA(isA<SyncTransportException>().having(
         (error) => error.code, 'code', 'REVISION_CONFLICT')),
     );
