@@ -129,3 +129,15 @@ npx firebase-tools@14.22.0 emulators:exec --only firestore --project demo-mohase
 - تم تعديل `FirestoreSyncTransport` ليحدد `alreadyApplied` داخل transaction، ويمنع زيادة manifest عند retry الذي لم يكتب المستند مجددًا.
 - أضيفت اختبارات Emulator: متنافسان بنفس baseline Revision؛ يجب أن ينجح واحد فقط. واختبار إعادة العملية ذات `operationId` نفسه مع ضمان عدم تكرار زيادة manifest.
 - الاختبارات emulator-level تنفذ CAS contract بواسطة JS SDK؛ لا تزال ليست Flutter integration test تستدعي Dart transport مباشرة. لا نبالغ في ضمان الاختبار.
+
+
+## اختبار مباشر لطبقة Dart Transport — 1 ديسمبر 2026
+
+- أضيف `test/firestore_sync_transport_test.dart` ويستدعي `FirestoreSyncTransport.push()` الحقيقي بدل نسخ منطق CAS في JavaScript.
+- الاختبارات تغطي: إنشاء سجل Revision=1 من baseline=0، رفض stale baseline مع إثبات بقاء القيمة السحابية، رفض مستند legacy بلا revision، وإعادة إرسال operationId نفسه لإعدادات المؤسسة دون تكرار رفع manifest.
+- يعتمد الاختبار على `fake_cloud_firestore` و`firebase_auth_mocks`، ويعمل ضمن `flutter test` في CI؛ لا يتصل بFirebase الإنتاجي ولا يحتاج إعداد Console.
+- **حدود الاختبار:** Fake Firestore يحاكي واجهة SDK لتغطية منطق Dart وقرارات النقل. لا يثبت سلوك transaction المتزامن على Firestore Emulator أو Native SDK. اختبارات Emulator JS السابقة تبقى الاختبار المستقل لقواعد ومعاملات CAS المتنافسة. نحتاج Integration test على Emulator مع Flutter/native SDK كخطوة أوسع قبل اعتماد المزامنة multi-device نهائيًا.
+
+### تحقق CI لهذه الإضافة
+- أضيفت dependency الاختبار إلى `pubspec.yaml`؛ يجب أن يولد CI/Flutter Pub lock resolution تحديث lockfile عند `flutter pub get`.
+- لا تعتبر الاختبارات ناجحة إلا بعد ظهور نتائج run على commit الجديد.
