@@ -188,6 +188,33 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           test "$ANALYZE" = success && test "$TESTS" = success && test "$BUILD" = success && test "$RELEASE" = success
 
+  sync_logic_tests:
+    name: Sync logic tests without Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter 3.50 stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+
+      - name: Run synchronization safety tests (VM only)
+        run: |
+          flutter test --no-pub --reporter expanded \
+            test/firestore_sync_transport_test.dart \
+            test/sync_outbox_dedupe_test.dart \
+            test/sync_startup_snapshot_diff_test.dart \
+            test/sync_hooks_test.dart \
+            test/safe_tenant_merge_test.dart
+
   native_firestore_integration:
     name: Firestore Flutter SDK emulator integration
     # Keep the slow, QEMU-based Android emulator diagnostic out of required PR CI.
