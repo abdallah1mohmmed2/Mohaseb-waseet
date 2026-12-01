@@ -122,12 +122,12 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk dist/Mohaseb-Waseet-Release.apk
           cat > dist/README.txt <<'EOF'
           محاسب وسيط - نسخة Android Release تجريبية
-          
+
           التثبيت:
           1. فك ضغط ملف ZIP.
           2. افتح Mohaseb-Waseet-Release.apk على هاتف Android.
           3. اسمح بالتثبيت من هذا المصدر عند طلب Android ذلك.
-          
+
           ملاحظة التوقيع:
           هذه نسخة اختبار CI موقعة بمفتاح Android Debug لعدم إعداد مفتاح Release خاص.
           لا تستخدمها كتوزيعة إنتاجية نهائية. لإصدار إنتاجي، أضف keystore خاصاً
@@ -208,7 +208,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -no-audio -no-boot-anim -camera-back none
+          emulator-options: -no-window -no-audio -no-boot-anim -camera-back none -partition-size 4096
           disable-animations: true
           script: |
             npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "flutter test integration_test/firestore_sync_transport_emulator_test.dart"
