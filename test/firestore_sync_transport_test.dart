@@ -1,4 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:convert';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,7 +20,7 @@ SyncOutboxItem item({
       entityType: entityType,
       entityId: entityId,
       operation: 'upsert',
-      payloadJson: _canonicalJson(payload),
+      payloadJson: jsonEncode(_canonicalize(payload)),
       schemaVersion: 1,
       deviceId: 'device-test',
       createdAt: DateTime.utc(2026, 12, 1),
@@ -28,17 +29,13 @@ SyncOutboxItem item({
       expectedRevision: expectedRevision,
     );
 
-String _canonicalJson(Map<String, dynamic> value) {
-  final keys = value.keys.toList()..sort();
-  return '{${keys.map((key) => '${_jsonString(key)}:${_jsonValue(value[key])}').join(',')}}';
-}
-
-String _jsonString(String value) => '"${value.replaceAll(r'\\', r'\\\\').replaceAll('"', r'\\"')}"';
-
-String _jsonValue(dynamic value) {
-  if (value is Map<String, dynamic>) return _canonicalJson(value);
-  if (value is List) return '[${value.map(_jsonValue).join(',')}]';
-  return value is String ? _jsonString(value) : value.toString();
+dynamic _canonicalize(dynamic value) {
+  if (value is Map) {
+    final keys = value.keys.map((key) => '$key').toList()..sort();
+    return {for (final key in keys) key: _canonicalize(value[key])};
+  }
+  if (value is List) return value.map(_canonicalize).toList();
+  return value;
 }
 
 void main() {
