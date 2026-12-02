@@ -20,6 +20,7 @@ import 'report_cache.dart';
 import 'smart_report_cache.dart';
 import 'pdf_resource_cache.dart';
 import '../utils/number_formatters.dart';
+import 'broker_net_income_calculation.dart';
 
 List<ReportTable> _buildReportIsolate(Map<String, dynamic> payload) {
   final store = AppStore.detachedForReport();
@@ -1050,7 +1051,11 @@ class ReportExportService {
       ['المصروفات', formatWholeDown(expenses)],
       [
         'صافي دخل المصلح بعد الضرائب',
-        formatWholeDown((periodBrokerIncome - expenses - totalTaxes))
+        formatWholeDown(calculateBrokerNetIncome(
+            commissionIncome: periodBrokerIncome,
+            operatingTaxes: manualTaxes,
+            expenses: expenses,
+          ))
       ]
     ];
     final taxRows = <List<String>>[
