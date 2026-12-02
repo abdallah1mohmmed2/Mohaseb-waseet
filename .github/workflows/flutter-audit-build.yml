@@ -217,9 +217,7 @@ jobs:
 
   native_firestore_integration:
     name: Firestore Flutter SDK emulator integration
-    # Keep the slow, QEMU-based Android emulator diagnostic out of required PR CI.
-    # Run it explicitly with workflow_dispatch when validating native SDK integration.
-    if: github.event_name == 'workflow_dispatch'
+    # Run native FlutterFire integration on PRs as well as manual dispatches.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
