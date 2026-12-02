@@ -217,8 +217,8 @@ jobs:
 
   native_firestore_integration:
     name: Firestore Flutter SDK emulator integration
-    # Run native FlutterFire integration on PRs as well as manual dispatches.
-    runs-on: ubuntu-latest
+    # Pin a stable runner image with predictable Android emulator disk behavior.
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
       - name: Checkout source
@@ -242,17 +242,25 @@ jobs:
           flutter-version: '3.50.0'
           cache: true
 
-      - name: Free unused runner space before Android emulator
+      - name: Free runner disk space for Android userdata image
         shell: bash
         run: |
+          set -euxo pipefail
           echo "Disk space before cleanup:"
           df -h /
-          # This job is isolated from the APK build job. Remove large preinstalled
-          # SDKs that are not needed by Flutter, Firebase Emulator Suite, or AVD.
+          # This isolated job does not need these preinstalled SDKs/caches.
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell \
-            /usr/local/share/chromium /opt/hostedtoolcache/CodeQL
+            /usr/local/share/chromium /opt/hostedtoolcache/CodeQL \
+            /usr/share/swift /usr/local/.ghcup
+          sudo apt-get clean
+          sudo docker system prune -af || true
           echo "Disk space after cleanup:"
           df -h /
+          AVAILABLE_KB="$(df -Pk / | awk 'NR==2 {print $4}')"
+          if [ "$AVAILABLE_KB" -lt 9000000 ]; then
+            echo "::error::Less than 9 GB available for Android emulator userdata."
+            exit 1
+          fi
 
       - name: Resolve Flutter dependencies
         run: flutter pub get
@@ -287,12 +295,12 @@ jobs:
       - name: Run Firestore native SDK integration on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 31
+          api-level: 30
           target: default
           arch: x86_64
           profile: pixel_6
           emulator-boot-timeout: 600
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -camera-back none
+          emulator-options: -no-snapshot -no-window -gpu off -no-audio -no-boot-anim -camera-back none -verbose
           disable-animations: true
           script: |
             npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "flutter test integration_test/firestore_sync_transport_emulator_test.dart"
