@@ -303,4 +303,21 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu off -no-audio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
+            set +e
+            echo "Forward emulator ports to Android localhost"
+            adb reverse tcp:9099 tcp:9099
+            adb reverse tcp:8080 tcp:8080
+            adb reverse --list
+
             npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "flutter test -r expanded integration_test/firestore_sync_transport_emulator_test.dart"
+            test_status=$?
+
+            if [ "$test_status" -ne 0 ]; then
+              echo "::group::Android logcat diagnostics after native emulator test failure"
+              adb devices || true
+              adb reverse --list || true
+              adb logcat -d -t 4000 | grep -E -i "FATAL EXCEPTION|AndroidRuntime|FirebaseFirestore|Firestore|FirebaseAuth|gRPC|flutter|SIGSEGV|signal 11|E/.*(Firestore|Firebase|flutter)" | tail -n 160 || true
+              echo "::endgroup::"
+            fi
+
+            exit "$test_status"
