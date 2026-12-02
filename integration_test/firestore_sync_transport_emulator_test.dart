@@ -57,12 +57,12 @@ void main() {
       ),
     );
     auth = FirebaseAuth.instanceFor(app: app);
-    await auth.useAuthEmulator('10.0.2.2', 9099);
+    await auth.useAuthEmulator('localhost', 9099);
     await auth.signInAnonymously();
 
     firestore = FirebaseFirestore.instanceFor(app: app, databaseId: 'default');
-    firestore.settings = const Settings(persistenceEnabled: false);
-    firestore.useFirestoreEmulator('10.0.2.2', 8080);
+    firestore.settings = const Settings(persistenceEnabled: false, sslEnabled: false);
+    firestore.useFirestoreEmulator('localhost', 8080);
     transport = FirestoreSyncTransport(firestore: firestore, auth: auth);
 
     secondApp = await Firebase.initializeApp(
@@ -75,11 +75,11 @@ void main() {
       ),
     );
     secondAuth = FirebaseAuth.instanceFor(app: secondApp);
-    await secondAuth.useAuthEmulator('10.0.2.2', 9099);
+    await secondAuth.useAuthEmulator('localhost', 9099);
     await secondAuth.signInAnonymously();
     secondFirestore = FirebaseFirestore.instanceFor(app: secondApp, databaseId: 'default');
-    secondFirestore.settings = const Settings(persistenceEnabled: false);
-    secondFirestore.useFirestoreEmulator('10.0.2.2', 8080);
+    secondFirestore.settings = const Settings(persistenceEnabled: false, sslEnabled: false);
+    secondFirestore.useFirestoreEmulator('localhost', 8080);
     secondTransport = FirestoreSyncTransport(firestore: secondFirestore, auth: secondAuth);
   });
 
