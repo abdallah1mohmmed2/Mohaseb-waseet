@@ -44,21 +44,18 @@ void main() {
   late FirestoreSyncTransport secondTransport;
 
   setUpAll(() async {
-    // The integration_test runner launches the real app entrypoint first.
-    // main.dart may already have initialized the default Firebase app, so
-    // reuse it instead of attempting a second DEFAULT initialization.
-    final defaultApps = Firebase.apps
-        .where((candidate) => candidate.name == defaultFirebaseAppName);
-    app = defaultApps.isNotEmpty
-        ? defaultApps.first
-        : await Firebase.initializeApp(
-            options: const FirebaseOptions(
-              apiKey: 'emulator-test-api-key',
-              appId: '1:123456789:android:integrationtest',
-              messagingSenderId: '123456789',
-              projectId: 'demo-mohaseb-waseet',
-            ),
-          );
+    // Keep this integration test isolated from the DEFAULT app created
+    // by the Android google-services configuration / app entrypoint.
+    // Explicit emulator options ensure the test targets the demo project.
+    app = await Firebase.initializeApp(
+      name: 'emulator_test',
+      options: const FirebaseOptions(
+        apiKey: 'emulator-test-api-key',
+        appId: '1:123456789:android:integrationtest',
+        messagingSenderId: '123456789',
+        projectId: 'demo-mohaseb-waseet',
+      ),
+    );
     auth = FirebaseAuth.instanceFor(app: app);
     await auth.useAuthEmulator('10.0.2.2', 9099);
     await auth.signInAnonymously();
