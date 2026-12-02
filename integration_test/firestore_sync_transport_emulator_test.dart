@@ -131,6 +131,7 @@ void main() {
     expect(settingCloud.data()?['revision'], 1);
     expect((settingCloud.data()?['_sync'] as Map?)?['operationId'], 'native-op-setting');
     expect((await manifest.get()).data()?['generation'], 4);
+  });
 
   testWidgets('two independent clients race on the same revision; exactly one wins',
       (tester) async {
@@ -173,6 +174,5 @@ void main() {
         .collection('sales').doc(entityId).get();
     expect(cloud.data()?['revision'], 2);
     expect([111, 222], contains(cloud.data()?['amount']));
-  });
   });
 }
