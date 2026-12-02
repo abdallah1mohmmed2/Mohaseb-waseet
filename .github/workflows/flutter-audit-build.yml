@@ -300,7 +300,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-boot-timeout: 600
-          emulator-options: -no-snapshot -no-window -gpu off -no-audio -no-boot-anim -camera-back none -verbose
+          emulator-options: -no-snapshot -no-window -gpu off -no-audio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
-            npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "flutter test integration_test/firestore_sync_transport_emulator_test.dart"
+            npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "flutter test -r expanded integration_test/firestore_sync_transport_emulator_test.dart"
