@@ -137,8 +137,6 @@ void main() {
     expect(settingCloud.data()?['revision'], 1);
     expect((settingCloud.data()?['_sync'] as Map?)?['operationId'], 'native-op-setting');
     expect((await manifest.get()).data()?['generation'], 4);
-  });
-
     });
   });
 
