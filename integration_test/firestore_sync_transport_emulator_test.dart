@@ -44,14 +44,21 @@ void main() {
   late FirestoreSyncTransport secondTransport;
 
   setUpAll(() async {
-    app = await Firebase.initializeApp(
-      options: const FirebaseOptions(
-        apiKey: 'emulator-test-api-key',
-        appId: '1:123456789:android:integrationtest',
-        messagingSenderId: '123456789',
-        projectId: 'demo-mohaseb-waseet',
-      ),
-    );
+    // The integration_test runner launches the real app entrypoint first.
+    // main.dart may already have initialized the default Firebase app, so
+    // reuse it instead of attempting a second DEFAULT initialization.
+    final defaultApps = Firebase.apps
+        .where((candidate) => candidate.name == defaultFirebaseAppName);
+    app = defaultApps.isNotEmpty
+        ? defaultApps.first
+        : await Firebase.initializeApp(
+            options: const FirebaseOptions(
+              apiKey: 'emulator-test-api-key',
+              appId: '1:123456789:android:integrationtest',
+              messagingSenderId: '123456789',
+              projectId: 'demo-mohaseb-waseet',
+            ),
+          );
     auth = FirebaseAuth.instanceFor(app: app);
     await auth.useAuthEmulator('10.0.2.2', 9099);
     await auth.signInAnonymously();
@@ -83,7 +90,7 @@ void main() {
     await auth.signOut();
     await secondAuth.signOut();
     await secondApp.delete();
-    await app.delete();
+    // The default app belongs to the running application entrypoint.
   });
 
   testWidgets('native SDK transaction rejects stale baseline and accepts idempotent retry',
