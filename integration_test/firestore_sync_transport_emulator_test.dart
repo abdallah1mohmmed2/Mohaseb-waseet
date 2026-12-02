@@ -131,5 +131,48 @@ void main() {
     expect(settingCloud.data()?['revision'], 1);
     expect((settingCloud.data()?['_sync'] as Map?)?['operationId'], 'native-op-setting');
     expect((await manifest.get()).data()?['generation'], 4);
+
+  testWidgets('two independent clients race on the same revision; exactly one wins',
+      (tester) async {
+    const entityId = 'native-cas-concurrent-sale';
+    final initial = _item(
+      id: 'native-cas-seed',
+      entityType: 'sales',
+      entityId: entityId,
+      expectedRevision: 0,
+      payload: {'id': entityId, 'amount': 10},
+    );
+    expect(await transport.push([initial]), {'native-cas-seed'});
+
+    final clientA = _item(
+      id: 'native-cas-race-a',
+      entityType: 'sales',
+      entityId: entityId,
+      expectedRevision: 1,
+      payload: {'id': entityId, 'amount': 111},
+    );
+    final clientB = _item(
+      id: 'native-cas-race-b',
+      entityType: 'sales',
+      entityId: entityId,
+      expectedRevision: 1,
+      payload: {'id': entityId, 'amount': 222},
+    );
+
+    final outcomes = await Future.wait([
+      transport.push([clientA]).then<Object>((ids) => ids, onError: (Object e) => e),
+      secondTransport.push([clientB]).then<Object>((ids) => ids, onError: (Object e) => e),
+    ]);
+    final successful = outcomes.where((value) => value is Set<String>).length;
+    final conflicts = outcomes.where((value) =>
+        value is SyncTransportException && value.code == 'REVISION_CONFLICT').length;
+    expect(successful, 1, reason: 'only one client may commit against revision 1');
+    expect(conflicts, 1, reason: 'the losing client must receive a CAS conflict');
+
+    final cloud = await firestore.collection('tenants').doc('integration-tenant')
+        .collection('sales').doc(entityId).get();
+    expect(cloud.data()?['revision'], 2);
+    expect([111, 222], contains(cloud.data()?['amount']));
+  });
   });
 }
