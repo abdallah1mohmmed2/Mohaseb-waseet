@@ -92,6 +92,8 @@ void main() {
 
   testWidgets('native SDK transaction rejects stale baseline and accepts idempotent retry',
       (tester) async {
+    // Firebase plugin/network futures must run outside Flutter's fake-async zone.
+    await tester.runAsync(() async {
     final first = _item(
       id: 'native-op-first',
       entityType: 'sales',
@@ -137,8 +139,13 @@ void main() {
     expect((await manifest.get()).data()?['generation'], 4);
   });
 
+    });
+  });
+
   testWidgets('two independent clients race on the same revision; exactly one wins',
       (tester) async {
+    // Use real async time for native SDK requests and emulator network I/O.
+    await tester.runAsync(() async {
     const entityId = 'native-cas-concurrent-sale';
     final initial = _item(
       id: 'native-cas-seed',
@@ -178,5 +185,6 @@ void main() {
         .collection('sales').doc(entityId).get();
     expect(cloud.data()?['revision'], 2);
     expect([111, 222], contains(cloud.data()?['amount']));
+    });
   });
 }
