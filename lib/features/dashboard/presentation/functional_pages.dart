@@ -11,6 +11,7 @@ import '../../../core/ledger/ledger_store.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/advanced/advanced_store.dart';
 import '../../../core/reports/report_export_service.dart';
+import '../../../core/reports/cash_ledger_reconciliation.dart';
 import '../../../core/reports/report_cache.dart';
 import '../../../core/reports/daily_closing_service.dart';
 import '../../../core/reports/broker_net_income_calculation.dart';
@@ -1384,6 +1385,17 @@ class _ReportsPageState extends State<ReportsPage> {
                       trailing: const Icon(Icons.chevron_left),
                       onTap: () => Navigator.of(context).push(MaterialPageRoute(
                           builder: (_) => const GeneralLedgerPage())))),
+              const SizedBox(height: 8),
+              Card(
+                  child: ListTile(
+                      leading: const CircleAvatar(
+                          child: Icon(Icons.fact_check_outlined)),
+                      title: const Text('مطابقة الصندوق مع دفتر القيود'),
+                      subtitle: const Text(
+                          'فحص حركات الصناديق مقابل حساباتها في دفتر الأستاذ، وعرض الفروق دون تعديل البيانات'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const CashLedgerReconciliationPage())))),
               const SizedBox(height: 8),
               _ReportCard(
                   label: 'إجمالي المبيعات',
@@ -8396,4 +8408,198 @@ class _DebtMetric extends StatelessWidget {
       ),
     ),
   );
+}
+
+
+/// تشخيص محاسبي للقراءة فقط: لا ينشئ قيوداً ولا يغير حركات الصناديق.
+class CashLedgerReconciliationPage extends StatefulWidget {
+  const CashLedgerReconciliationPage({super.key});
+
+  @override
+  State<CashLedgerReconciliationPage> createState() =>
+      _CashLedgerReconciliationPageState();
+}
+
+class _CashLedgerReconciliationPageState
+    extends State<CashLedgerReconciliationPage> {
+  bool _loading = true;
+  String _filter = 'الكل';
+  List<CashLedgerReconciliationItem> _items = const [];
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _runAudit();
+  }
+
+  Future<void> _runAudit() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await LedgerStore.instance.reloadFromStorage();
+      if (!mounted) return;
+      final store = AppStoreScope.of(context);
+      final results = CashLedgerReconciliation.audit(
+        movements: store.cashMovements,
+        entries: LedgerStore.instance.entries,
+      );
+      setState(() {
+        _items = results;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$error';
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _filter == 'الكل'
+        ? _items
+        : _items.where((item) =>
+            _filter == 'حركة بلا قيد'
+                ? item.ledgerMissing
+                : _filter == 'قيد بلا حركة'
+                    ? item.movementMissing
+                    : !item.ledgerMissing &&
+                        !item.movementMissing &&
+                        item.difference.abs() > 0.005).toList();
+    final missingLedger =
+        _items.where((item) => item.ledgerMissing).length;
+    final missingMovement =
+        _items.where((item) => item.movementMissing).length;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('مطابقة الصندوق ودفتر القيود'),
+        actions: [
+          IconButton(
+            tooltip: 'إعادة الفحص',
+            onPressed: _loading ? null : _runAudit,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('فحص قراءة فقط',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'يقارن صافي أثر حركة كل صندوق بالقيد المحاسبي المرتبط بالمرجع نفسه. لا يتم تعديل أو ترحيل أو تسوية أي سجل.',
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    _DebtMetric(label: 'الفروق المكتشفة', value: ' ${_items.length}'),
+                    _DebtMetric(label: 'حركة بلا قيد', value: ' $missingLedger'),
+                    _DebtMetric(label: 'قيد بلا حركة', value: ' $missingMovement'),
+                  ]),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            value: _filter,
+            decoration: const InputDecoration(labelText: 'تصفية نتائج الفحص'),
+            items: const ['الكل', 'حركة بلا قيد', 'قيد بلا حركة', 'فرق مبلغ']
+                .map((value) =>
+                    DropdownMenuItem(value: value, child: Text(value)))
+                .toList(),
+            onChanged: (value) => setState(() => _filter = value ?? 'الكل'),
+          ),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          if (_error != null)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text('تعذر إتمام الفحص: $_error'),
+              ),
+            ),
+          if (!_loading && _error == null && _items.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'لم تظهر فروق حسب المرجع ورقم الصندوق في البيانات المحملة. هذا فحص تقني للمطابقة وليس اعتماداً نهائياً للقوائم المالية.',
+                ),
+              ),
+            ),
+          if (!_loading && _error == null && visible.isEmpty && _items.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('لا توجد نتائج ضمن نوع التصفية المحدد.'),
+            ),
+          ...visible.map((item) => Card(
+                child: ExpansionTile(
+                  leading: Icon(
+                    item.ledgerMissing || item.movementMissing
+                        ? Icons.warning_amber_rounded
+                        : Icons.compare_arrows,
+                  ),
+                  title: Text('مرجع: ${item.reference}'),
+                  subtitle: Text('الصندوق: ${item.cashBoxId}'),
+                  childrenPadding:
+                      const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  children: [
+                    _reconciliationLine(
+                        'أثر حركات الصندوق', money(item.movementEffect)),
+                    _reconciliationLine(
+                        'أثر دفتر القيود', money(item.ledgerEffect)),
+                    _reconciliationLine(
+                        'الفرق (الحركة - القيد)', money(item.difference)),
+                    _reconciliationLine(
+                        'عدد الحركات', '${item.movementCount}'),
+                    _reconciliationLine(
+                        'عدد سطور القيود', '${item.ledgerLineCount}'),
+                    Text(
+                      item.ledgerMissing
+                          ? 'تنبيه: توجد حركة صندوق ولا يظهر قيد مطابق لهذا المرجع والصندوق.'
+                          : item.movementMissing
+                              ? 'تنبيه: يوجد قيد صندوق دون حركة مقابلة بهذا المرجع.'
+                              : 'تنبيه: أثر الحركة والقيد غير متساوي؛ راجع المرجع والقيود المرتبطة.',
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              )),
+          const SizedBox(height: 12),
+          Text(
+            'تنبيه محاسبي: قد تظهر فروق في العمليات القديمة أو التحويلات/العكس التي تستخدم مراجع غير متطابقة. راجع كل حالة قبل اتخاذ أي إجراء يدوي.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _reconciliationLine(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Expanded(child: Text(label)),
+            const SizedBox(width: 8),
+            Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ],
+        ),
+      );
 }
