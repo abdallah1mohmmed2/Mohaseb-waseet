@@ -14,6 +14,7 @@ on:
       - 'firestore.rules'
       - 'firestore.rules.test.js'
       - 'integration_test/**'
+      - 'test_driver/**'
       - 'firebase.integration.json'
       - 'firestore.integration.rules'
       - 'firebase.json'
