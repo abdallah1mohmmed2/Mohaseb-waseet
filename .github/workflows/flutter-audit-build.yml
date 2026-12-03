@@ -305,7 +305,7 @@ jobs:
           script: |
             set +e
             echo "Checking Firebase emulator endpoints on runner"
-            npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:9099/ >/dev/null && curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:8080/ >/dev/null && flutter test -r expanded integration_test/firestore_sync_transport_emulator_test.dart"
+            npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:9099/ >/dev/null && curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:8080/ >/dev/null && echo "Checking emulator ports from Android guest" && adb shell toybox nc -z -w 10 10.0.2.2 9099 && adb shell toybox nc -z -w 10 10.0.2.2 8080 && flutter test --timeout 5m -r expanded integration_test/firestore_sync_transport_emulator_test.dart"
             test_status=$?
 
             if [ "$test_status" -ne 0 ]; then
