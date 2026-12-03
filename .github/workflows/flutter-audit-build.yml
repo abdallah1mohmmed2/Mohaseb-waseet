@@ -305,7 +305,8 @@ jobs:
           script: |
             set +e
             echo "Checking Firebase emulator endpoints on runner"
-            npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "echo \"Auth emulator HTTP response:\" && curl --retry 10 --retry-delay 1 --retry-connrefused --silent --show-error --output /dev/null --write-out \"HTTP %{http_code}\\n\" http://127.0.0.1:9099/ && echo \"Firestore emulator HTTP response:\" && curl --retry 10 --retry-delay 1 --retry-connrefused --silent --show-error --output /dev/null --write-out \"HTTP %{http_code}\\n\" http://127.0.0.1:8080/ && flutter test --timeout 5m -r expanded integration_test/firestore_sync_transport_emulator_test.dart"
+            adb logcat -c || true
+            npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "echo \"Auth emulator HTTP response:\" && curl --retry 10 --retry-delay 1 --retry-connrefused --silent --show-error --output /dev/null --write-out \"HTTP %{http_code}\\n\" http://127.0.0.1:9099/ && echo \"Firestore emulator HTTP response:\" && curl --retry 10 --retry-delay 1 --retry-connrefused --silent --show-error --output /dev/null --write-out \"HTTP %{http_code}\\n\" http://127.0.0.1:8080/ && flutter drive --driver=test_driver/integration_test.dart --target=integration_test/firestore_sync_transport_emulator_test.dart --device-id=emulator-5554"
             test_status=$?
 
             if [ "$test_status" -ne 0 ]; then
