@@ -295,13 +295,18 @@ jobs:
 
       - name: Run Firestore native SDK integration on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Keep Firebase's Java emulator processes bounded alongside Android.
+          JAVA_TOOL_OPTIONS: -Xms128m -Xmx1024m
         with:
           api-level: 30
           target: default
           arch: x86_64
-          profile: pixel_6
+          # A smaller device profile avoids exhausting the hosted runner RAM
+          # when Flutter, Auth and Firestore emulators run concurrently.
+          profile: pixel_2
           emulator-boot-timeout: 600
-          emulator-options: -no-snapshot -no-window -gpu off -no-audio -no-boot-anim -camera-back none
+          emulator-options: -memory 2048 -cores 2 -no-snapshot -no-window -gpu off -no-audio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
             set +e
