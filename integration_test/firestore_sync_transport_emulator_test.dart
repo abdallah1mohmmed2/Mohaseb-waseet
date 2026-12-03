@@ -57,12 +57,12 @@ void main() {
       ),
     );
     auth = FirebaseAuth.instanceFor(app: app);
-    await auth.useAuthEmulator('localhost', 9099);
+    await auth.useAuthEmulator('10.0.2.2', 9099);
     await auth.signInAnonymously();
 
     firestore = FirebaseFirestore.instanceFor(app: app, databaseId: 'default');
     firestore.settings = const Settings(persistenceEnabled: false, sslEnabled: false);
-    firestore.useFirestoreEmulator('localhost', 8080);
+    firestore.useFirestoreEmulator('10.0.2.2', 8080);
     transport = FirestoreSyncTransport(firestore: firestore, auth: auth);
 
     secondApp = await Firebase.initializeApp(
@@ -75,11 +75,11 @@ void main() {
       ),
     );
     secondAuth = FirebaseAuth.instanceFor(app: secondApp);
-    await secondAuth.useAuthEmulator('localhost', 9099);
+    await secondAuth.useAuthEmulator('10.0.2.2', 9099);
     await secondAuth.signInAnonymously();
     secondFirestore = FirebaseFirestore.instanceFor(app: secondApp, databaseId: 'default');
     secondFirestore.settings = const Settings(persistenceEnabled: false, sslEnabled: false);
-    secondFirestore.useFirestoreEmulator('localhost', 8080);
+    secondFirestore.useFirestoreEmulator('10.0.2.2', 8080);
     secondTransport = FirestoreSyncTransport(firestore: secondFirestore, auth: secondAuth);
   });
 
@@ -92,7 +92,7 @@ void main() {
 
   testWidgets('native SDK transaction rejects stale baseline and accepts idempotent retry',
       (tester) async {
-    // Firebase plugin/network futures must run outside Flutter's fake-async zone.
+    // Run native SDK requests outside fake async; allow cold emulator RPCs up to two minutes.
     await tester.runAsync(() async {
     final first = _item(
       id: 'native-op-first',
@@ -138,7 +138,7 @@ void main() {
     expect((settingCloud.data()?['_sync'] as Map?)?['operationId'], 'native-op-setting');
     expect((await manifest.get()).data()?['generation'], 4);
     });
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('two independent clients race on the same revision; exactly one wins',
       (tester) async {
@@ -184,5 +184,5 @@ void main() {
     expect(cloud.data()?['revision'], 2);
     expect([111, 222], contains(cloud.data()?['amount']));
     });
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }
