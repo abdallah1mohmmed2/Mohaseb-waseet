@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -30,6 +31,18 @@ SyncOutboxItem _item({
       status: SyncItemStatus.processing,
       expectedRevision: expectedRevision,
     );
+
+Future<T> _stage<T>(String label, Future<T> operation) async {
+  print('[FIRESTORE INTEGRATION] START: $label');
+  try {
+    return await operation.timeout(
+      const Duration(seconds: 45),
+      onTimeout: () => throw TimeoutException('Firestore integration stage timed out: $label'),
+    );
+  } finally {
+    print('[FIRESTORE INTEGRATION] END: $label');
+  }
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -101,7 +114,17 @@ void main() {
       expectedRevision: 0,
       payload: {'id': 'native-cas-sale', 'amount': 120},
     );
-    expect(await transport.push([first]), {'native-op-first'});
+    // Confirm native Android SDK can perform a simple Firestore read before
+    // entering the transaction path. This separates emulator connectivity from
+    // transaction/CAS behavior in CI logs.
+    await _stage(
+      'Firestore SDK connectivity read',
+      firestore.collection('_integration_probe').doc('connectivity').get(),
+    );
+    expect(
+      await _stage('first transport transaction push', transport.push([first])),
+      {'native-op-first'},
+    );
 
     final stale = _item(
       id: 'native-op-stale',
