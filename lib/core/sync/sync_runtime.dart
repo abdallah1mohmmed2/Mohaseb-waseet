@@ -174,7 +174,7 @@ class SyncRuntime {
     String tenantId, {
     required String cursor,
     required String settingsRevision,
-    required DatabaseExecutor db,
+    required Database db,
   }) async {
     final remote = await FirestoreSyncPull().download(
       tenantId,
