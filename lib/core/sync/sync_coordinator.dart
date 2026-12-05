@@ -10,11 +10,14 @@ class SyncCoordinator {
   SyncCoordinator({
     required this.engine,
     required this.tenantId,
+    this.onReconnect,
     Connectivity? connectivity,
   }) : _connectivity = connectivity ?? Connectivity();
 
   final SyncEngine engine;
   final String tenantId;
+  /// Pulls and safely reconciles remote changes before draining the Outbox.
+  final Future<void> Function()? onReconnect;
   final Connectivity _connectivity;
   StreamSubscription<List<ConnectivityResult>>? _subscription;
   bool _started = false;
@@ -39,8 +42,21 @@ class SyncCoordinator {
         ));
       }
       _wasOnline = online;
-      if (online) unawaited(runNow());
+      if (online) unawaited(_runAfterReconnect());
     });
+  }
+
+  Future<void> _runAfterReconnect() async {
+    try {
+      await onReconnect?.call();
+    } catch (error) {
+      unawaited(FirebaseUsageMeter.instance.recordScenario(
+        'تعذر سحب تغييرات الجهاز الآخر',
+        reason: error.toString(),
+      ));
+      return; // Keep local data and Outbox intact; retry on next reconnect.
+    }
+    await runNow();
   }
 
   Future<SyncRunResult> runNow() {
