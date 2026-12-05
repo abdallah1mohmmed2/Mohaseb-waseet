@@ -306,7 +306,7 @@ jobs:
           emulator-options: -memory 2048 -cores 2 -no-snapshot -no-window -gpu off -no-audio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
-            set -euo pipefail
+            set -eu
             adb logcat -c || true
             npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "flutter drive --driver=test_driver/integration_test.dart --target=integration_test/firebase_emulator_smoke_test.dart --device-id=emulator-5554"
 
