@@ -878,16 +878,16 @@ class SqliteStore {
     await db.transaction((tx) async => action(tx));
   }
 
-  Future<Map<String, String>> exportDocuments() async {
-    final db = await database;
+  Future<Map<String, String>> exportDocuments({DatabaseExecutor? executor}) async {
+    final target = executor ?? await database;
     // قراءة المفاتيح أولاً ثم كل قيمة منفردة تمنع CursorWindow من تجميع
     // عشرات الميجابايت من JSON في نتيجة SELECT واحدة.
-    final keyRows = await db.query('documents', columns: ['key']);
+    final keyRows = await target.query('documents', columns: ['key']);
     final result = <String, String>{};
     for (final row in keyRows) {
       final key = '${row['key'] ?? ''}';
       if (key.isEmpty) continue;
-      final valueRows = await db.query('documents',
+      final valueRows = await target.query('documents',
           columns: ['value'], where: 'key = ?', whereArgs: [key], limit: 1);
       if (valueRows.isNotEmpty) {
         result[key] = '${valueRows.first['value'] ?? ''}';
@@ -898,17 +898,17 @@ class SqliteStore {
 
   /// Exports the relational source of truth, not only compatibility documents.
   /// This is required after the app has migrated operational data to SQLite.
-  Future<Map<String, String>> exportBackupDocuments() async {
-    final db = await database;
-    final documents = await exportDocuments();
+  Future<Map<String, String>> exportBackupDocuments({DatabaseExecutor? executor}) async {
+    final target = executor ?? await database;
+    final documents = await exportDocuments(executor: target);
 
     Future<void> put(String key, String table,
         Map<String, dynamic> Function(Map<String, Object?>) mapRow) async {
-      final rows = await db.query(table);
+      final rows = await target.query(table);
       documents[key] = jsonEncode(rows.map(mapRow).toList());
     }
 
-    final roles = await db.query('party_roles');
+    final roles = await target.query('party_roles');
     final roleMap = <String, List<String>>{};
     for (final row in roles) {
       final partyId = '${row['party_id'] ?? ''}';
@@ -917,7 +917,7 @@ class SqliteStore {
           .putIfAbsent(partyId, () => <String>[])
           .add('${row['role'] ?? ''}');
     }
-    final partyRows = await db.query('parties');
+    final partyRows = await target.query('parties');
     documents['parties'] = jsonEncode(partyRows
         .map((row) => {
               'id': row['id'],
@@ -1201,8 +1201,14 @@ class SqliteStore {
     return destination;
   }
 
-  Future<void> importDocuments(Map<String, String> documents,
-      {void Function(double progress, String message)? onProgress}) async {
+  Future<void> importDocuments(Map<String, String> documents, {
+    void Function(double progress, String message)? onProgress,
+    DatabaseExecutor? executor,
+  }) async {
+    if (executor != null) {
+      await _importDocumentsInto(executor, documents, onProgress: onProgress);
+      return;
+    }
     await transaction((tx) async {
       await _importDocumentsInto(tx, documents, onProgress: onProgress);
     });
