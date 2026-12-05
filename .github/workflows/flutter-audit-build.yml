@@ -293,6 +293,23 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
+      - name: Isolated Firebase Auth and Firestore SDK smoke tests
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          JAVA_TOOL_OPTIONS: -Xms128m -Xmx1024m
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          emulator-options: -memory 2048 -cores 2 -no-snapshot -no-window -gpu off -no-audio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb logcat -c || true
+            npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "flutter drive --driver=test_driver/integration_test.dart --target=integration_test/firebase_emulator_smoke_test.dart --device-id=emulator-5554"
+
       - name: Run Firestore native SDK integration on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
