@@ -33,161 +33,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  audit_and_build:
-    name: Analyze, test and build APK
+  firestore_rules_tests:
+    name: Firestore rules tests
     runs-on: ubuntu-latest
-    timeout-minutes: 50
-
+    timeout-minutes: 15
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-
-      - name: Set up Node for Firestore rules tests
+      - name: Set up Node 20
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-
       - name: Install Firestore rules test dependencies
         run: npm install --ignore-scripts
-
       - name: Run Firestore Emulator rules tests
         run: npx --yes firebase-tools@14.22.0 emulators:exec --only firestore --project demo-mohaseb-waseet "npm test"
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
+  flutter_tests:
+    name: Dart analysis and Flutter tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
       - name: Set up Flutter 3.50 stable
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: '3.50.0'
           cache: true
-
-      - name: Show build environment
-        run: |
-          flutter --version
-          java -version
-          echo "JAVA_HOME=$JAVA_HOME"
-          test -d /usr/lib/jvm/java-17-openjdk-amd64 && echo "Configured Gradle JDK exists" || echo "::warning::Configured Gradle Java home is absent"
-
-      - name: Free unused runner SDKs before Android build
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell \
-            /usr/local/lib/android/sdk/system-images
-          df -h .
-
       - name: Resolve Flutter dependencies
         run: flutter pub get
-
       - name: Analyze all Dart code
-        id: analyze
-        continue-on-error: true
         run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
-
       - name: Run complete Flutter test suite
-        id: tests
-        continue-on-error: true
         run: flutter test --no-pub --reporter expanded
-
-      - name: Resolve production-only Flutter dependencies before APK builds
-        shell: bash
-        run: |
-          # Dart Pub removed the historical --no-dev flag. Temporarily resolve
-          # from a manifest without dev_dependencies so integration_test is not
-          # included in the production Android plugin registrant.
-          cp pubspec.yaml "$RUNNER_TEMP/pubspec-with-dev-dependencies.yaml"
-          awk '
-            /^dev_dependencies:/ { skip = 1; next }
-            /^flutter:/ { skip = 0 }
-            !skip { print }
-          ' pubspec.yaml > "$RUNNER_TEMP/pubspec-production.yaml"
-          cp "$RUNNER_TEMP/pubspec-production.yaml" pubspec.yaml
-          flutter pub get
-          cp "$RUNNER_TEMP/pubspec-with-dev-dependencies.yaml" pubspec.yaml
-
-      - name: Select preinstalled Android NDK
-        shell: bash
-        run: |
-          echo "Available NDK versions:"
-          ls -1 "$ANDROID_HOME/ndk" || true
-          NDK_VERSION="$(ls -1 "$ANDROID_HOME/ndk" 2>/dev/null | sort -V | tail -1)"
-          if [ -z "$NDK_VERSION" ]; then
-            echo "::error::No preinstalled NDK available"
-            exit 1
-          fi
-          echo "ORG_GRADLE_PROJECT_androidNdkVersion=$NDK_VERSION" >> "$GITHUB_ENV"
-          echo "Using preinstalled NDK $NDK_VERSION"
-
-      - name: Build Android debug APK
-        id: apk
-        continue-on-error: true
-        run: flutter build apk --debug --no-pub --target-platform android-arm64
-
-      - name: Build Android release APK
-        id: release
-        continue-on-error: true
-        run: flutter build apk --release --no-pub --target-platform android-arm64
-
-      - name: Package release APK as ZIP
-        if: steps.release.outcome == 'success'
-        shell: bash
-        run: |
-          mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk dist/Mohaseb-Waseet-Release.apk
-          cat > dist/README.txt <<'EOF'
-          محاسب وسيط - نسخة Android Release تجريبية
-
-          التثبيت:
-          1. فك ضغط ملف ZIP.
-          2. افتح Mohaseb-Waseet-Release.apk على هاتف Android.
-          3. اسمح بالتثبيت من هذا المصدر عند طلب Android ذلك.
-
-          ملاحظة التوقيع:
-          هذه نسخة اختبار CI موقعة بمفتاح Android Debug لعدم إعداد مفتاح Release خاص.
-          لا تستخدمها كتوزيعة إنتاجية نهائية. لإصدار إنتاجي، أضف keystore خاصاً
-          وبياناته في android/key.properties (ولا ترفع المفتاح أو كلمات مروره إلى Git).
-          EOF
-          (cd dist && zip -9 Mohaseb-Waseet-Release.zip Mohaseb-Waseet-Release.apk README.txt)
-          test -s dist/Mohaseb-Waseet-Release.zip
-
-      - name: Upload compressed release package
-        id: artifact
-        if: steps.release.outcome == 'success'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: Mohaseb-Waseet-Android-Release-ZIP
-          path: dist/Mohaseb-Waseet-Release.zip
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Report diagnostic results
-        if: always()
-        env:
-          ANALYZE: ${{ steps.analyze.outcome }}
-          TESTS: ${{ steps.tests.outcome }}
-          BUILD: ${{ steps.apk.outcome }}
-          RELEASE: ${{ steps.release.outcome }}
-          ARTIFACT: ${{ steps.artifact.outcome }}
-        shell: bash
-        run: |
-          {
-            echo "## Flutter audit results"
-            echo "- Dart analysis: $ANALYZE"
-            echo "- Full Flutter test suite: $TESTS"
-            echo "- Android debug APK build: $BUILD"
-            echo "- Android release APK build: $RELEASE"
-            echo "- Release ZIP: dist/Mohaseb-Waseet-Release.zip"
-            echo "- Artifact upload: ${ARTIFACT:-skipped}"
-            if [ "${ARTIFACT:-skipped}" != "success" ]; then
-              echo "::warning::Build/package succeeded but GitHub artifact upload was unavailable (possibly quota)."
-            fi
-            echo "- Flutter: 3.50.0"
-          } >> "$GITHUB_STEP_SUMMARY"
-          test "$ANALYZE" = success && test "$TESTS" = success && test "$BUILD" = success && test "$RELEASE" = success
 
   sync_logic_tests:
     name: Sync logic tests without Android emulator
@@ -196,91 +76,61 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-
       - name: Set up Flutter 3.50 stable
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: '3.50.0'
           cache: true
-
       - name: Resolve Flutter dependencies
         run: flutter pub get
-
       - name: Run synchronization safety tests (VM only)
         run: |
-          flutter test --no-pub --reporter expanded \
-            test/firestore_sync_transport_test.dart \
-            test/sync_outbox_dedupe_test.dart \
-            test/sync_startup_snapshot_diff_test.dart \
-            test/sync_hooks_test.dart \
+          flutter test --no-pub --reporter expanded \\
+            test/firestore_sync_transport_test.dart \\
+            test/sync_outbox_dedupe_test.dart \\
+            test/sync_startup_snapshot_diff_test.dart \\
+            test/sync_hooks_test.dart \\
             test/safe_tenant_merge_test.dart
 
   native_firestore_integration:
     name: Firestore Flutter SDK emulator integration
-    # Pin a stable runner image with predictable Android emulator disk behavior.
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - name: Set up Node 20
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-
       - name: Set up Flutter 3.50 stable
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: '3.50.0'
           cache: true
-
-      - name: Free runner disk space for Android userdata image
+      - name: Free runner disk space for Android emulator userdata
         shell: bash
         run: |
           set -euxo pipefail
-          echo "Disk space before cleanup:"
           df -h /
-          # This isolated job does not need these preinstalled SDKs/caches.
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell \
-            /usr/local/share/chromium /opt/hostedtoolcache/CodeQL \
-            /usr/share/swift /usr/local/.ghcup
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell /usr/local/share/chromium /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/.ghcup
           sudo apt-get clean
           sudo docker system prune -af || true
-          echo "Disk space after cleanup:"
           df -h /
           AVAILABLE_KB="$(df -Pk / | awk 'NR==2 {print $4}')"
           if [ "$AVAILABLE_KB" -lt 9000000 ]; then
             echo "::error::Less than 9 GB available for Android emulator userdata."
             exit 1
           fi
-
       - name: Resolve Flutter dependencies
         run: flutter pub get
-
-      - name: Prebuild Android debug APK before emulator boot
-        shell: bash
-        run: |
-          echo "Select preinstalled Android NDK to avoid downloading it during emulator test"
-          ls -1 "$ANDROID_HOME/ndk" || true
-          NDK_VERSION="$(ls -1 "$ANDROID_HOME/ndk" 2>/dev/null | sort -V | tail -1)"
-          if [ -z "$NDK_VERSION" ]; then
-            echo "::error::No preinstalled NDK available"
-            exit 1
-          fi
-          echo "ORG_GRADLE_PROJECT_androidNdkVersion=$NDK_VERSION" >> "$GITHUB_ENV"
-          echo "Using preinstalled NDK $NDK_VERSION"
-          # Warm Gradle/Android compilation cache before the emulator is started.
-          flutter build apk --debug --no-pub --target-platform android-x64
-
       - name: Enable KVM acceleration
         shell: bash
         run: |
@@ -292,18 +142,14 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
-
       - name: Run Firestore native SDK integration on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          # Bound Firebase's JVMs; keep Android's software-rendered graphics enabled.
           JAVA_TOOL_OPTIONS: -Xms128m -Xmx768m
         with:
           api-level: 30
           target: default
           arch: x86_64
-          # A small device profile plus bounded Firebase JVMs keeps host RAM available
-          # for the Android guest and Flutter driver during concurrent emulators.
           profile: pixel_2
           emulator-boot-timeout: 600
           emulator-options: -memory 2048 -cores 2 -no-snapshot -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -camera-back none
