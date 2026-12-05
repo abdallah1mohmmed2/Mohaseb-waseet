@@ -1,0 +1,95 @@
+name: Android release APK (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release_apk:
+    name: Build Android release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter 3.50 stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+
+      - name: Free unused runner SDKs
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell /usr/local/lib/android/sdk/system-images
+          df -h .
+
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+
+      - name: Resolve production-only Flutter dependencies
+        shell: bash
+        run: |
+          cp pubspec.yaml "$RUNNER_TEMP/pubspec-with-dev-dependencies.yaml"
+          awk '
+            /^dev_dependencies:/ { skip = 1; next }
+            /^flutter:/ { skip = 0 }
+            !skip { print }
+          ' pubspec.yaml > "$RUNNER_TEMP/pubspec-production.yaml"
+          cp "$RUNNER_TEMP/pubspec-production.yaml" pubspec.yaml
+          flutter pub get
+          cp "$RUNNER_TEMP/pubspec-with-dev-dependencies.yaml" pubspec.yaml
+
+      - name: Select preinstalled Android NDK
+        shell: bash
+        run: |
+          NDK_VERSION="$(ls -1 "$ANDROID_HOME/ndk" 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$NDK_VERSION" ]; then
+            echo "::error::No preinstalled NDK available"
+            exit 1
+          fi
+          echo "ORG_GRADLE_PROJECT_androidNdkVersion=$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Build Android release APK
+        run: flutter build apk --release --no-pub --target-platform android-arm64
+
+      - name: Package release APK as ZIP
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/Mohaseb-Waseet-Release.apk
+          cat > dist/README.txt <<'EOF'
+          محاسب وسيط - نسخة Android Release تجريبية
+
+          التثبيت:
+          1. فك ضغط ملف ZIP.
+          2. افتح Mohaseb-Waseet-Release.apk على هاتف Android.
+          3. اسمح بالتثبيت من هذا المصدر عند طلب Android ذلك.
+
+          ملاحظة التوقيع:
+          هذه نسخة CI موقعة بمفتاح Android Debug لعدم إعداد مفتاح Release خاص.
+          لا تستخدمها كتوزيعة إنتاجية نهائية. لإصدار إنتاجي، أضف keystore خاصاً
+          وبياناته في android/key.properties (ولا ترفع المفتاح أو كلمات مروره إلى Git).
+          EOF
+          (cd dist && zip -9 Mohaseb-Waseet-Release.zip Mohaseb-Waseet-Release.apk README.txt)
+          test -s dist/Mohaseb-Waseet-Release.zip
+
+      - name: Upload release package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mohaseb-Waseet-Android-Release-ZIP
+          path: dist/Mohaseb-Waseet-Release.zip
+          retention-days: 7
