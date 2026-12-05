@@ -184,20 +184,6 @@ class SyncRuntime {
     if (remote.hasData) {
       final store = SqliteStore.instance;
       if (await store.hasProtectedLocalData()) {
-        final local = await store.exportBackupDocuments();
-        final localKeys = localOnlySyncKeys(
-          local,
-          remote.documents,
-          cloudSnapshotIsComplete: cursor.isEmpty,
-        );
-        final merge = SafeTenantMerge.merge(local, remote.documents);
-        if (!merge.safe) {
-          _syncPausedReason =
-              'تعذر الدمج الآمن: توجد سجلات متعارضة بنفس المعرف. '
-              'تم الاحتفاظ بالبيانات المحلية كما هي وإيقاف المزامنة. '
-              'المتعارض: ${merge.conflicts.take(8).join('، ')}';
-          throw StateError(_syncPausedReason!);
-        }
         try {
           await store.createPreSyncMergeBackup();
         } catch (error) {
@@ -205,7 +191,30 @@ class SyncRuntime {
               'تم إيقاف الدمج لأن النسخة الاحتياطية قبل الدمج لم تنجح: $error';
           throw StateError(_syncPausedReason!);
         }
-        await store.importDocuments(_withoutTombstones(merge.documents));
+        late Map<String, Set<String>> localKeys;
+        // Read, merge and import under one SQLite transaction. Otherwise a
+        // local save between exportBackupDocuments() and importDocuments()
+        // could be erased by the import's table rebuild.
+        await store.transaction((tx) async {
+          final local = await store.exportBackupDocuments(executor: tx);
+          localKeys = localOnlySyncKeys(
+            local,
+            remote.documents,
+            cloudSnapshotIsComplete: cursor.isEmpty,
+          );
+          final merge = SafeTenantMerge.merge(local, remote.documents);
+          if (!merge.safe) {
+            _syncPausedReason =
+                'تعذر الدمج الآمن: توجد سجلات متعارضة بنفس المعرف. '
+                'تم الاحتفاظ بالبيانات المحلية كما هي وإيقاف المزامنة. '
+                'المتعارض: ${merge.conflicts.take(8).join('، ')}';
+            throw StateError(_syncPausedReason!);
+          }
+          await store.importDocuments(
+            _withoutTombstones(merge.documents),
+            executor: tx,
+          );
+        });
         await AppStore.instance.reloadFromStorage();
         await LedgerStore.instance.reloadFromStorage();
         await AdvancedStore.instance.reloadFromStorage();
