@@ -119,6 +119,42 @@ void main() {
     expect(saved.data()?['revision'], isNull);
   });
 
+
+  test('same entity operation ID with a changed payload performs a new revision write', () async {
+    final first = item(
+      id: 'op-reused-entity-id',
+      entityType: 'sales',
+      entityId: 'sale-edited-twice',
+      expectedRevision: 0,
+      payload: {'id': 'sale-edited-twice', 'amount': 100},
+    );
+    await transport.push([first]);
+
+    final edited = SyncOutboxItem(
+      id: first.id,
+      tenantId: first.tenantId,
+      entityType: first.entityType,
+      entityId: first.entityId,
+      operation: first.operation,
+      payloadJson: jsonEncode({'id': 'sale-edited-twice', 'amount': 250}),
+      schemaVersion: first.schemaVersion,
+      deviceId: first.deviceId,
+      createdAt: first.createdAt.add(const Duration(seconds: 1)),
+      attempts: 0,
+      status: SyncItemStatus.processing,
+      expectedRevision: 1,
+    );
+
+    expect(await transport.push([edited]), {'op-reused-entity-id'});
+    // A retry of the exact second payload is idempotent.
+    expect(await transport.push([edited]), {'op-reused-entity-id'});
+
+    final saved = await firestore.collection('tenants').doc('tenant-test')
+        .collection('sales').doc('sale-edited-twice').get();
+    expect(saved.data()?['amount'], 250);
+    expect(saved.data()?['revision'], 2);
+  });
+
   test('same operation retry is idempotent and settings manifest is not advanced twice', () async {
     final manifest = firestore.collection('tenants').doc('tenant-test')
         .collection('settings').doc('settings_manifest');
