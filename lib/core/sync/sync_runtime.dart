@@ -93,67 +93,25 @@ class SyncRuntime {
         DateTime.now().toUtc().difference(lastPullAttempt.toUtc()) < pullCooldown;
     final remote = pullSkipped
         ? FirestorePullResult(documents: const {}, hasData: true, nextCursor: cursor)
-        : await FirestoreSyncPull().download(tenantId, cursor: cursor,
-            settingsRevision: localSettingsRevision);
-    if (!pullSkipped && remote.hasData) {
-      final store = SqliteStore.instance;
-      if (await store.hasProtectedLocalData()) {
-        // Export relational source-of-truth locally, then compare before any
-        // destructive import. Conflicting same-ID records pause sync intact.
-        final local = await store.exportBackupDocuments();
-        _startupSyncKeys = localOnlySyncKeys(
-          local,
-          remote.documents,
-          cloudSnapshotIsComplete: cursor.isEmpty,
-        );
-        final merge = SafeTenantMerge.merge(local, remote.documents);
-        if (!merge.safe) {
-          _syncPausedReason =
-              'تعذر الدمج الآمن: توجد سجلات متعارضة بنفس المعرف. '
-              'تم الاحتفاظ بالبيانات المحلية كما هي وإيقاف المزامنة. '
-              'المتعارض: ${merge.conflicts.take(8).join('، ')}';
-          return;
-        }
-        // A durable copy must be confirmed before import can clear and rebuild
-        // relational tables. Backup failure is fail-closed.
-        try {
-          await store.createPreSyncMergeBackup();
-        } catch (error) {
-          _syncPausedReason =
-              'تم إيقاف الدمج لأن النسخة الاحتياطية قبل الدمج لم تنجح: $error';
-          return;
-        }
-        await store.importDocuments(_withoutTombstones(merge.documents));
-        await AppStore.instance.reloadFromStorage();
-        await LedgerStore.instance.reloadFromStorage();
-        await AdvancedStore.instance.reloadFromStorage();
-      } else {
-        await store.importCloudBootstrapDocuments(_withoutTombstones(remote.documents));
-        await AppStore.instance.reloadFromStorage();
-        await LedgerStore.instance.reloadFromStorage();
-        await AdvancedStore.instance.reloadFromStorage();
-      }
-    }
-
-    if (!pullSkipped && remote.hasData) {
-      // Persist baselines only after the safe merge/import completed successfully.
-      await db.transaction((tx) async {
-        for (final collection in remote.cloudRevisions.entries) {
-          for (final row in collection.value.entries) {
-            await tx.insert('sync_entity_revisions', {
-              'tenant_id': tenantId, 'entity_type': collection.key, 'entity_id': row.key,
-              'cloud_revision': row.value, 'observed_at': DateTime.now().toUtc().toIso8601String(),
-            }, conflictAlgorithm: ConflictAlgorithm.replace);
-          }
-        }
-      });
+        : await _pullAndReconcile(
+            tenantId,
+            cursor: cursor,
+            settingsRevision: localSettingsRevision,
+            db: db,
+          );
+    if (pullSkipped) {
+      // No remote import is required during the startup cooldown.
     }
 
     final engine = SyncEngine(
       outbox: SyncOutboxRepository(SqliteStore.instance),
       transport: FirestoreSyncTransport(),
     );
-    final coordinator = SyncCoordinator(engine: engine, tenantId: tenantId);
+    final coordinator = SyncCoordinator(
+      engine: engine,
+      tenantId: tenantId,
+      onReconnect: () => _pullLatestChanges(tenantId),
+    );
     _tenantId = tenantId;
     _coordinator = coordinator;
     SyncHooks.onCommit = queueLocalSnapshot;
@@ -188,6 +146,110 @@ class SyncRuntime {
       reason: 'بدء جلسة المؤسسة بعد فحص الحماية والمطابقة',
     ));
     await coordinator.runNow();
+  }
+
+  Future<void> _pullLatestChanges(String tenantId) async {
+    if (_tenantId != tenantId || _coordinator == null) return;
+    final db = await SqliteStore.instance.database;
+    final rows = await db.query(
+      'sync_state',
+      columns: ['last_pulled_cursor', 'settings_manifest_revision'],
+      where: 'tenant_id = ?',
+      whereArgs: [tenantId],
+      limit: 1,
+    );
+    final cursor = rows.isEmpty ? '' : '${rows.first['last_pulled_cursor'] ?? ''}';
+    final settingsRevision = rows.isEmpty
+        ? ''
+        : '${rows.first['settings_manifest_revision'] ?? ''}';
+    await _pullAndReconcile(
+      tenantId,
+      cursor: cursor,
+      settingsRevision: settingsRevision,
+      db: db,
+    );
+  }
+
+  Future<FirestorePullResult> _pullAndReconcile(
+    String tenantId, {
+    required String cursor,
+    required String settingsRevision,
+    required DatabaseExecutor db,
+  }) async {
+    final remote = await FirestoreSyncPull().download(
+      tenantId,
+      cursor: cursor,
+      settingsRevision: settingsRevision,
+    );
+    if (remote.hasData) {
+      final store = SqliteStore.instance;
+      if (await store.hasProtectedLocalData()) {
+        final local = await store.exportBackupDocuments();
+        final localKeys = localOnlySyncKeys(
+          local,
+          remote.documents,
+          cloudSnapshotIsComplete: cursor.isEmpty,
+        );
+        final merge = SafeTenantMerge.merge(local, remote.documents);
+        if (!merge.safe) {
+          _syncPausedReason =
+              'تعذر الدمج الآمن: توجد سجلات متعارضة بنفس المعرف. '
+              'تم الاحتفاظ بالبيانات المحلية كما هي وإيقاف المزامنة. '
+              'المتعارض: ${merge.conflicts.take(8).join('، ')}';
+          throw StateError(_syncPausedReason!);
+        }
+        try {
+          await store.createPreSyncMergeBackup();
+        } catch (error) {
+          _syncPausedReason =
+              'تم إيقاف الدمج لأن النسخة الاحتياطية قبل الدمج لم تنجح: $error';
+          throw StateError(_syncPausedReason!);
+        }
+        await store.importDocuments(_withoutTombstones(merge.documents));
+        await AppStore.instance.reloadFromStorage();
+        await LedgerStore.instance.reloadFromStorage();
+        await AdvancedStore.instance.reloadFromStorage();
+        if (localKeys.isNotEmpty) {
+          await queueLocalSnapshot(onlyEntityKeys: localKeys);
+        }
+      } else {
+        await store.importCloudBootstrapDocuments(
+          _withoutTombstones(remote.documents),
+        );
+        await AppStore.instance.reloadFromStorage();
+        await LedgerStore.instance.reloadFromStorage();
+        await AdvancedStore.instance.reloadFromStorage();
+      }
+    }
+
+    if (remote.hasData) {
+      await db.transaction((tx) async {
+        for (final collection in remote.cloudRevisions.entries) {
+          for (final row in collection.value.entries) {
+            await tx.insert('sync_entity_revisions', {
+              'tenant_id': tenantId,
+              'entity_type': collection.key,
+              'entity_id': row.key,
+              'cloud_revision': row.value,
+              'observed_at': DateTime.now().toUtc().toIso8601String(),
+            }, conflictAlgorithm: ConflictAlgorithm.replace);
+          }
+        }
+      });
+    }
+    if (remote.nextCursor.isNotEmpty) {
+      final now = DateTime.now().toUtc().toIso8601String();
+      await db.insert('sync_state', {
+        'tenant_id': tenantId,
+        'last_pulled_cursor': remote.nextCursor,
+        'last_success_at': now,
+        'last_pull_attempt_at': now,
+        'schema_version': 1,
+        'settings_manifest_revision': remote.settingsRevision,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    _syncPausedReason = null;
+    return remote;
   }
 
   /// Remove remote delete markers only after reconciliation has checked for
