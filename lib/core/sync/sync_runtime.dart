@@ -210,7 +210,11 @@ class SyncRuntime {
         await LedgerStore.instance.reloadFromStorage();
         await AdvancedStore.instance.reloadFromStorage();
         if (localKeys.isNotEmpty) {
-          await queueLocalSnapshot(onlyEntityKeys: localKeys);
+          if (_tenantId == tenantId) {
+            await queueLocalSnapshot(onlyEntityKeys: localKeys);
+          } else {
+            _startupSyncKeys = localKeys;
+          }
         }
       } else {
         await store.importCloudBootstrapDocuments(
