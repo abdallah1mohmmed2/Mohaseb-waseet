@@ -64,8 +64,12 @@ void main() {
       ..writeln('FALLBACK_USED=$fallbackUsed');
 
     final reportFile = File(
-        '/home/ubuntu/market_accounting/docs/backup_restore_performance_10k.txt');
+        '${Directory.systemTemp.path}/backup_restore_performance_10k.txt');
     await reportFile.writeAsString(report.toString());
     print(report);
-  }, timeout: const Timeout(Duration(minutes: 5)));
+  },
+      timeout: const Timeout(Duration(minutes: 5)),
+      skip: !File('/home/ubuntu/market_accounting/market_accounting_10000_postfix_backup.json').existsSync()
+          ? 'يتطلب ملف نسخة أداء 10000 عملية غير مرفق بالمستودع.'
+          : false);
 }

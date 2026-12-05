@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -18,7 +19,7 @@ class SqliteStore {
   SqliteStore._();
   static final SqliteStore instance = SqliteStore._();
 
-  static const relationalVersion = 8;
+  static const relationalVersion = 13;
   Database? _db;
 
   Future<void> runTransaction(
@@ -51,8 +52,10 @@ class SqliteStore {
         await _createDocumentsTable(db);
         await _createRelationalSchema(db);
         await _createSyncSchema(db);
+        await _createSyncRevisionSchema(db);
         await _createTenantSchema(db);
         await _createFiscalSchema(db);
+        await _createFirebaseUsageSchema(db);
         await _setSchemaVersion(db, relationalVersion);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
@@ -86,6 +89,22 @@ class SqliteStore {
           }
           if (oldVersion < 8) {
             await _createFiscalSchema(tx);
+          }
+          if (oldVersion < 9) {
+            await _createFirebaseUsageSchema(tx);
+          }
+          if (oldVersion < 10) {
+            await _addSyncStateColumnIfMissing(tx, 'last_pull_attempt_at', 'TEXT');
+          }
+          if (oldVersion < 11) {
+            await _addTableColumnIfMissing(tx, 'sync_outbox', 'processing_started_at', 'TEXT');
+          }
+          if (oldVersion < 12) {
+            await _addSyncStateColumnIfMissing(tx, 'settings_manifest_revision', "TEXT NOT NULL DEFAULT ''");
+          }
+          if (oldVersion < 13) {
+            await _addTableColumnIfMissing(tx, 'sync_outbox', 'expected_revision', 'INTEGER');
+            await _createSyncRevisionSchema(tx);
           }
           await _setSchemaVersion(tx, newVersion);
         });
@@ -184,6 +203,18 @@ class SqliteStore {
     )''');
   }
 
+  Future<void> _addTableColumnIfMissing(DatabaseExecutor db, String table, String column, String declaration) async {
+    final columns = await db.rawQuery('PRAGMA table_info($table)');
+    if (columns.any((row) => row['name'] == column)) return;
+    await db.execute('ALTER TABLE $table ADD COLUMN $column $declaration');
+  }
+
+  Future<void> _addSyncStateColumnIfMissing(DatabaseExecutor db, String column, String declaration) async {
+    final columns = await db.rawQuery('PRAGMA table_info(sync_state)');
+    if (columns.any((row) => row['name'] == column)) return;
+    await db.execute('ALTER TABLE sync_state ADD COLUMN $column $declaration');
+  }
+
   Future<void> _createSyncSchema(DatabaseExecutor db) async {
     await db.execute('''CREATE TABLE IF NOT EXISTS sync_outbox(
       id TEXT PRIMARY KEY,
@@ -199,16 +230,34 @@ class SqliteStore {
       next_attempt_at TEXT,
       status TEXT NOT NULL DEFAULT 'pending',
       last_error TEXT NOT NULL DEFAULT '',
+      processing_started_at TEXT,
+      expected_revision INTEGER,
       UNIQUE(tenant_id, entity_type, entity_id, operation)
     )''');
     await db.execute('''CREATE TABLE IF NOT EXISTS sync_state(
       tenant_id TEXT PRIMARY KEY,
       last_pulled_cursor TEXT NOT NULL DEFAULT '',
       last_success_at TEXT,
-      schema_version INTEGER NOT NULL DEFAULT 1
+      last_pull_attempt_at TEXT,
+      schema_version INTEGER NOT NULL DEFAULT 1,
+      settings_manifest_revision TEXT NOT NULL DEFAULT ''
     )''');
     await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_sync_outbox_pending ON sync_outbox(status, next_attempt_at, created_at)');
+  }
+
+  /// Cloud revision baseline per synced entity. This metadata is local-only and
+  /// must never be included in accounting exports or business payloads.
+  Future<void> _createSyncRevisionSchema(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS sync_entity_revisions(
+      tenant_id TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      cloud_revision INTEGER,
+      observed_at TEXT NOT NULL,
+      PRIMARY KEY(tenant_id, entity_type, entity_id)
+    )''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_entity_revisions_tenant ON sync_entity_revisions(tenant_id)');
   }
 
   Future<void> _createFiscalSchema(DatabaseExecutor db) async {
@@ -250,6 +299,49 @@ class SqliteStore {
     )''');
     await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_opening_balances_year ON opening_balances(fiscal_year)');
+  }
+
+  Future<void> _createFirebaseUsageSchema(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS firebase_usage_sessions(
+      id TEXT PRIMARY KEY,
+      started_at TEXT NOT NULL,
+      last_event_at TEXT NOT NULL
+    )''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS firebase_usage_events(
+      id TEXT PRIMARY KEY,
+      occurred_at TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      scenario TEXT NOT NULL,
+      collection_name TEXT NOT NULL,
+      operation TEXT NOT NULL,
+      sdk_calls INTEGER NOT NULL DEFAULT 0,
+      query_count INTEGER NOT NULL DEFAULT 0,
+      documents_read INTEGER NOT NULL DEFAULT 0,
+      documents_written INTEGER NOT NULL DEFAULT 0,
+      documents_deleted INTEGER NOT NULL DEFAULT 0,
+      source TEXT NOT NULL DEFAULT 'Unknown',
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 1,
+      retry_count INTEGER NOT NULL DEFAULT 0,
+      approximate_bytes INTEGER NOT NULL DEFAULT 0,
+      success INTEGER NOT NULL DEFAULT 1,
+      reason TEXT NOT NULL DEFAULT '',
+      error_code TEXT NOT NULL DEFAULT '',
+      FOREIGN KEY(session_id) REFERENCES firebase_usage_sessions(id)
+        ON DELETE CASCADE
+    )''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS firebase_usage_meta(
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )''');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_firebase_usage_events_time ON firebase_usage_events(occurred_at DESC)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_firebase_usage_events_session ON firebase_usage_events(session_id, occurred_at DESC)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_firebase_usage_events_collection ON firebase_usage_events(collection_name, occurred_at DESC)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_firebase_usage_events_scenario ON firebase_usage_events(scenario, occurred_at DESC)');
   }
 
   Future<void> _createRelationalSchema(DatabaseExecutor db) async {
@@ -740,6 +832,7 @@ class SqliteStore {
     _db = database;
     await _createDocumentsTable(database);
     await _createRelationalSchema(database);
+    await _createFirebaseUsageSchema(database);
     await _setSchemaVersion(database, relationalVersion);
   }
 
@@ -785,16 +878,16 @@ class SqliteStore {
     await db.transaction((tx) async => action(tx));
   }
 
-  Future<Map<String, String>> exportDocuments() async {
-    final db = await database;
+  Future<Map<String, String>> exportDocuments({DatabaseExecutor? executor}) async {
+    final target = executor ?? await database;
     // قراءة المفاتيح أولاً ثم كل قيمة منفردة تمنع CursorWindow من تجميع
     // عشرات الميجابايت من JSON في نتيجة SELECT واحدة.
-    final keyRows = await db.query('documents', columns: ['key']);
+    final keyRows = await target.query('documents', columns: ['key']);
     final result = <String, String>{};
     for (final row in keyRows) {
       final key = '${row['key'] ?? ''}';
       if (key.isEmpty) continue;
-      final valueRows = await db.query('documents',
+      final valueRows = await target.query('documents',
           columns: ['value'], where: 'key = ?', whereArgs: [key], limit: 1);
       if (valueRows.isNotEmpty) {
         result[key] = '${valueRows.first['value'] ?? ''}';
@@ -805,17 +898,17 @@ class SqliteStore {
 
   /// Exports the relational source of truth, not only compatibility documents.
   /// This is required after the app has migrated operational data to SQLite.
-  Future<Map<String, String>> exportBackupDocuments() async {
-    final db = await database;
-    final documents = await exportDocuments();
+  Future<Map<String, String>> exportBackupDocuments({DatabaseExecutor? executor}) async {
+    final target = executor ?? await database;
+    final documents = await exportDocuments(executor: target);
 
     Future<void> put(String key, String table,
         Map<String, dynamic> Function(Map<String, Object?>) mapRow) async {
-      final rows = await db.query(table);
+      final rows = await target.query(table);
       documents[key] = jsonEncode(rows.map(mapRow).toList());
     }
 
-    final roles = await db.query('party_roles');
+    final roles = await target.query('party_roles');
     final roleMap = <String, List<String>>{};
     for (final row in roles) {
       final partyId = '${row['party_id'] ?? ''}';
@@ -824,7 +917,7 @@ class SqliteStore {
           .putIfAbsent(partyId, () => <String>[])
           .add('${row['role'] ?? ''}');
     }
-    final partyRows = await db.query('parties');
+    final partyRows = await target.query('parties');
     documents['parties'] = jsonEncode(partyRows
         .map((row) => {
               'id': row['id'],
@@ -1093,8 +1186,29 @@ class SqliteStore {
     return documents;
   }
 
-  Future<void> importDocuments(Map<String, String> documents,
-      {void Function(double progress, String message)? onProgress}) async {
+  /// Creates a durable SQLite copy before any safety reconciliation import.
+  /// A full WAL checkpoint is attempted first so the copied main file includes
+  /// committed data. If backup fails, callers must abort reconciliation.
+  Future<String> createPreSyncMergeBackup() async {
+    final db = await database;
+    await db.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    final directory = await getApplicationDocumentsDirectory();
+    final backupDirectory = Directory(p.join(directory.path, 'sync_merge_backups'));
+    await backupDirectory.create(recursive: true);
+    final timestamp = DateTime.now().toUtc().toIso8601String().replaceAll(':', '-');
+    final destination = p.join(backupDirectory.path, 'pre_merge_$timestamp.sqlite');
+    await File(db.path).copy(destination);
+    return destination;
+  }
+
+  Future<void> importDocuments(Map<String, String> documents, {
+    void Function(double progress, String message)? onProgress,
+    DatabaseExecutor? executor,
+  }) async {
+    if (executor != null) {
+      await _importDocumentsInto(executor, documents, onProgress: onProgress);
+      return;
+    }
     await transaction((tx) async {
       await _importDocumentsInto(tx, documents, onProgress: onProgress);
     });

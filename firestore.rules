@@ -105,6 +105,15 @@ service cloud.firestore {
       allow write: if isTenantAdmin();
     }
 
+    // استعلامات مجموعة settings تحتاج قاعدة قراءة على مستوى المجموعة.
+    // السماح هنا لا يوسع الوصول الفعلي: العضو النشط المرتبط بالمؤسسة
+    // يستطيع أصلًا قراءة app_control عبر القاعدة الخاصة أعلاه، وبقية الإعدادات
+    // كانت مسموحة عبر قاعدة البيانات العامة. هذا المسار يجعل صلاحية الاستعلام
+    // قابلة للإثبات لقواعد Firestore دون الاعتماد على مرشح documentId !=.
+    match /tenants/{tenantId}/settings/{documentId} {
+      allow read: if isTenantMember(tenantId) && appEnabled(tenantId);
+    }
+
     // -------------------------------------------------------------------------
     // بيانات التطبيق المحاسبية
     // -------------------------------------------------------------------------
@@ -137,31 +146,29 @@ service cloud.firestore {
         ]
         && !(collection == 'settings' && documentId == 'app_control');
 
-      allow write: if isTenantMember(tenantId)
-        && appEnabled(tenantId)
-        && collection in [
-          'parties',
-          'sales',
-          'payments',
-          'inventory',
-          'daily_taxes',
-          'cash_boxes',
-          'cash_movements',
-          'account_movements',
-          'seller_settlements',
-          'ledger_entries',
-          'expense_accounts',
-          'expenses',
-          'settlements',
-          'users',
-          'audit_logs',
-          'daily_closings',
-          'fiscal_years',
-          'fiscal_archives',
-          'opening_balances',
-          'settings'
-        ]
-        && !(collection == 'settings' && documentId == 'app_control');
+      // Revision guards reject legacy blind writes and stale client updates.
+      allow create: if isTenantMember(tenantId) && appEnabled(tenantId)
+        && collection in ['parties','sales','payments','inventory','daily_taxes','cash_boxes',
+          'cash_movements','account_movements','seller_settlements','ledger_entries',
+          'expense_accounts','expenses','settlements','users','audit_logs','daily_closings',
+          'fiscal_years','fiscal_archives','opening_balances','settings']
+        && !(collection == 'settings' && documentId == 'app_control')
+        && (collection == 'settings' && documentId == 'settings_manifest'
+          ? request.resource.data.generation in [0, 1] && request.resource.data.revision is string
+          : request.resource.data.revision == 1 && request.resource.data._sync.operationId is string);
+      allow update: if isTenantMember(tenantId) && appEnabled(tenantId)
+        && collection in ['parties','sales','payments','inventory','daily_taxes','cash_boxes',
+          'cash_movements','account_movements','seller_settlements','ledger_entries',
+          'expense_accounts','expenses','settlements','users','audit_logs','daily_closings',
+          'fiscal_years','fiscal_archives','opening_balances','settings']
+        && !(collection == 'settings' && documentId == 'app_control')
+        && (collection == 'settings' && documentId == 'settings_manifest'
+          ? request.resource.data.generation == resource.data.generation + 1
+            && request.resource.data.revision is string
+          : resource.data.revision is int
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data._sync.operationId is string);
+      allow delete: if false;
     }
   }
 }

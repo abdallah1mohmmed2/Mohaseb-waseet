@@ -53,10 +53,11 @@ void main() {
       store,
       saleId: 'SALE-VISUAL-001',
     );
-    final output =
-        File('/home/ubuntu/market_accounting/reference_invoice_sample.pdf');
+    final output = File(
+        '${Directory.systemTemp.path}/reference_invoice_sample.pdf');
     await output.writeAsBytes(bytes, flush: true);
     expect(bytes.isNotEmpty, isTrue);
     expect(output.existsSync(), isTrue);
+    await output.delete();
   });
 }

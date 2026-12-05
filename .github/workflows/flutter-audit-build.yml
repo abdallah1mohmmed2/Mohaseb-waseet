@@ -1,8 +1,8 @@
-name: Flutter code audit and Android debug build
+name: Flutter tests and Firestore integration
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
     paths:
       - '.github/workflows/flutter-audit-build.yml'
       - 'lib/**'
@@ -10,108 +10,149 @@ on:
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - 'android/**'
+      - 'docs/**'
       - 'firestore.rules'
+      - 'firestore.rules.test.js'
+      - 'integration_test/**'
+      - 'test_driver/**'
+      - 'firebase.integration.json'
+      - 'firestore.integration.rules'
+      - 'firebase.json'
+      - 'package.json'
+      - 'package-lock.json'
   pull_request:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Prevent multiple builds of superseded revisions of the same PR.
+# Cancel obsolete test runs when a newer commit arrives.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  audit_and_build:
-    name: Analyze, test and build APK
+  firestore_rules_tests:
+    name: Firestore rules tests
     runs-on: ubuntu-latest
-    timeout-minutes: 50
-
+    timeout-minutes: 15
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
         with:
-          distribution: temurin
-          java-version: '17'
+          node-version: '20'
+      - name: Install Firestore rules test dependencies
+        run: npm install --ignore-scripts
+      - name: Run Firestore Emulator rules tests
+        run: npx --yes firebase-tools@14.22.0 emulators:exec --only firestore --project demo-mohaseb-waseet "npm test"
 
+  flutter_tests:
+    name: Dart analysis and Flutter tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
       - name: Set up Flutter 3.50 stable
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: '3.50.0'
           cache: true
-
-      - name: Show build environment
-        run: |
-          flutter --version
-          java -version
-          echo "JAVA_HOME=$JAVA_HOME"
-          test -d /usr/lib/jvm/java-17-openjdk-amd64 && echo "Configured Gradle JDK exists" || echo "::warning::Configured Gradle Java home is absent"
-
-      - name: Free unused runner SDKs before Android build
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell \
-            /usr/local/lib/android/sdk/system-images
-          df -h .
-
       - name: Resolve Flutter dependencies
         run: flutter pub get
-
       - name: Analyze all Dart code
-        id: analyze
-        continue-on-error: true
         run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
-
       - name: Run complete Flutter test suite
-        id: tests
-        continue-on-error: true
         run: flutter test --no-pub --reporter expanded
 
-      - name: Select preinstalled Android NDK
+  sync_logic_tests:
+    name: Sync logic tests without Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Flutter 3.50 stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+      - name: Run synchronization safety tests (VM only)
+        run: |
+          flutter test --no-pub --reporter expanded \
+            test/firestore_sync_transport_test.dart \
+            test/sync_outbox_dedupe_test.dart \
+            test/sync_startup_snapshot_diff_test.dart \
+            test/sync_hooks_test.dart \
+            test/safe_tenant_merge_test.dart
+
+  native_firestore_integration:
+    name: Firestore Flutter SDK emulator integration
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Set up Flutter 3.50 stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+      - name: Free runner disk space for Android emulator userdata
         shell: bash
         run: |
-          echo "Available NDK versions:"
-          ls -1 "$ANDROID_HOME/ndk" || true
-          NDK_VERSION="$(ls -1 "$ANDROID_HOME/ndk" 2>/dev/null | sort -V | tail -1)"
-          if [ -z "$NDK_VERSION" ]; then
-            echo "::error::No preinstalled NDK available"
+          set -euxo pipefail
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell /usr/local/share/chromium /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/.ghcup
+          sudo apt-get clean
+          sudo docker system prune -af || true
+          df -h /
+          AVAILABLE_KB="$(df -Pk / | awk 'NR==2 {print $4}')"
+          if [ "$AVAILABLE_KB" -lt 9000000 ]; then
+            echo "::error::Less than 9 GB available for Android emulator userdata."
             exit 1
           fi
-          echo "ORG_GRADLE_PROJECT_androidNdkVersion=$NDK_VERSION" >> "$GITHUB_ENV"
-          echo "Using preinstalled NDK $NDK_VERSION"
-
-      - name: Build Android debug APK
-        id: apk
-        continue-on-error: true
-        run: flutter build apk --debug --no-pub --target-platform android-arm64
-
-      - name: Upload built APK if present
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Mohaseb-Waseet-Android-debug
-          path: build/app/outputs/flutter-apk/*.apk
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Report diagnostic results
-        if: always()
-        env:
-          ANALYZE: ${{ steps.analyze.outcome }}
-          TESTS: ${{ steps.tests.outcome }}
-          BUILD: ${{ steps.apk.outcome }}
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+      - name: Enable KVM acceleration
         shell: bash
         run: |
-          {
-            echo "## Flutter audit results"
-            echo "- Dart analysis: $ANALYZE"
-            echo "- Full Flutter test suite: $TESTS"
-            echo "- Android debug APK build: $BUILD"
-            echo "- Flutter: 3.50.0"
-          } >> "$GITHUB_STEP_SUMMARY"
-          test "$ANALYZE" = success && test "$TESTS" = success && test "$BUILD" = success
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::KVM device is unavailable on this GitHub runner; refusing a slow TCG emulator fallback."
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Run Firestore native SDK integration on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          JAVA_TOOL_OPTIONS: -Xms128m -Xmx768m
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          emulator-options: -memory 2048 -cores 2 -no-snapshot -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: >-
+            npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "echo Auth emulator HTTP response: && curl --retry 10 --retry-delay 1 --retry-connrefused --silent --show-error --output /dev/null --write-out 'HTTP %{http_code}\n' http://127.0.0.1:9099/ && echo Firestore emulator HTTP response: && curl --retry 10 --retry-delay 1 --retry-connrefused --silent --show-error --output /dev/null --write-out 'HTTP %{http_code}\n' http://127.0.0.1:8080/ && flutter drive --driver=test_driver/integration_test.dart --target=integration_test/firestore_sync_transport_emulator_test.dart --device-id=emulator-5554"

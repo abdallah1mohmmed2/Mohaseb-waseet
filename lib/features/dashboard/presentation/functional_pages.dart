@@ -11,8 +11,10 @@ import '../../../core/ledger/ledger_store.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/advanced/advanced_store.dart';
 import '../../../core/reports/report_export_service.dart';
+import '../../../core/reports/cash_ledger_reconciliation.dart';
 import '../../../core/reports/report_cache.dart';
 import '../../../core/reports/daily_closing_service.dart';
+import '../../../core/reports/broker_net_income_calculation.dart';
 import '../../../core/reports/unified_pdf_service.dart';
 import '../../../core/messaging/customer_messaging_service.dart';
 import '../../../core/backup/local_backup_service.dart';
@@ -29,9 +31,21 @@ import '../../auth/presentation/login_page.dart';
 import '../../../core/sync/sync_runtime.dart';
 import '../../../core/sync/tenant_context.dart';
 import '../../../core/sync/tenant_access_service.dart';
+import '../../../core/sync/firebase_usage_meter.dart';
+
 import 'report_period_filter.dart';
+import 'quick_form_sheet.dart';
 import '../../../core/utils/number_formatters.dart';
 import 'admin_management_page.dart';
+import 'firebase_usage_diagnostics_page.dart';
+
+/// اسم نوع الطرف المعروض اعتماداً على أدواره الفعلية، دون استنتاج دور غير مسجل.
+String partyRoleLabel(Party party) {
+  if (party.isSeller && party.isCustomer) return 'رعوي وعميل';
+  if (party.isSeller) return 'رعوي';
+  if (party.isCustomer) return 'عميل';
+  return 'حساب عام';
+}
 
 String money(double value) =>
     '${formatWholeDown(value)} ${AppStore.instance.currency}';
@@ -57,6 +71,13 @@ class PartiesPage extends StatefulWidget {
 class _PartiesPageState extends State<PartiesPage> {
   String query = '';
   String partyFilter = 'الكل';
+  bool _searchScenarioRecorded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(FirebaseUsageMeter.instance.recordScenario('فتح سجل الأطراف'));
+  }
   @override
   Widget build(BuildContext context) {
     final store = AppStoreScope.of(context);
@@ -79,8 +100,19 @@ class _PartiesPageState extends State<PartiesPage> {
           label: const Text('طرف جديد')),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         TextField(
-            onChanged: (value) =>
-                setState(() => query = value.trim().toLowerCase()),
+            onChanged: (value) {
+              final hasQuery = value.trim().isNotEmpty;
+              if (hasQuery && !_searchScenarioRecorded) {
+                _searchScenarioRecorded = true;
+                unawaited(FirebaseUsageMeter.instance.recordScenario(
+                  'البحث عن طرف',
+                  reason: 'بحث محلي داخل SQLite',
+                ));
+              } else if (!hasQuery) {
+                _searchScenarioRecorded = false;
+              }
+              setState(() => query = value.trim().toLowerCase());
+            },
             decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search),
                 hintText: 'بحث بالاسم أو الهاتف')),
@@ -120,6 +152,29 @@ class _PartiesPageState extends State<PartiesPage> {
           final summary = store.partyAccountSummary(party.id);
           return Card(
               child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+              child: PartyCardQuickActions(
+                party: party,
+                onNewSale: (role) => showQuickSaleForm(
+                  context,
+                  initialPartyId: party.id,
+                  initialPartyRole: role,
+                ),
+                onAddInventory: () => showInventoryEntryForm(
+                  context,
+                  initialSellerId: party.id,
+                ),
+                onOpenAccount: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => CurrentAccountPartyPage(
+                      accountId: party.id,
+                      name: party.name,
+                    ),
+                  ),
+                ),
+              ),
+            ),
             ListTile(
               leading: CircleAvatar(
                   child:
@@ -127,7 +182,7 @@ class _PartiesPageState extends State<PartiesPage> {
               title: Text(party.name,
                   style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text(
-                  '${party.phone}\nنوع الحساب: ${party.isSeller ? 'رعوي' : 'عميل'}'),
+                  '${party.phone}\nنوع الحساب: ${partyRoleLabel(party)}'),
               isThreeLine: true,
               trailing: PopupMenuButton<String>(
                   onSelected: (value) {
@@ -169,7 +224,7 @@ class _PartiesPageState extends State<PartiesPage> {
         party.name,
         party.phone,
         party.address,
-        party.isSeller ? 'رعوي' : 'عميل',
+        partyRoleLabel(party),
         formatWholeDown(summary.owedToParty),
         formatWholeDown(summary.owedByParty),
         formatBalanceWithDirection(summary.netBalance),
@@ -248,6 +303,75 @@ class _PartiesPageState extends State<PartiesPage> {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('تعذر تصدير التقرير: $error')));
     }
+  }
+}
+
+/// اختصارات أعلى اسم الطرف، وتُعرض بحسب الأدوار المسجلة له.
+class PartyCardQuickActions extends StatelessWidget {
+  const PartyCardQuickActions({
+    required this.party,
+    required this.onNewSale,
+    required this.onAddInventory,
+    required this.onOpenAccount,
+    super.key,
+  });
+
+  final Party party;
+  final ValueChanged<String> onNewSale;
+  final VoidCallback onAddInventory;
+  final VoidCallback onOpenAccount;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasSellerRole = party.isSeller;
+    final hasCustomerRole = party.isCustomer;
+    final hasBothSaleRoles = hasSellerRole && hasCustomerRole;
+    final actions = <Widget>[];
+
+    if (hasSellerRole) {
+      actions.add(
+        OutlinedButton.icon(
+          onPressed: () => onNewSale('seller'),
+          icon: const Icon(Icons.add_shopping_cart_outlined),
+          label: Text(hasBothSaleRoles ? 'بيع كبائع' : 'بيع جديد'),
+        ),
+      );
+      actions.add(
+        OutlinedButton.icon(
+          onPressed: onAddInventory,
+          icon: const Icon(Icons.inventory_2_outlined),
+          label: const Text('إدخال كمية'),
+        ),
+      );
+    }
+
+    if (hasCustomerRole) {
+      actions.add(
+        OutlinedButton.icon(
+          onPressed: () => onNewSale('customer'),
+          icon: const Icon(Icons.add_shopping_cart_outlined),
+          label: Text(hasBothSaleRoles ? 'بيع كعميل' : 'بيع جديد'),
+        ),
+      );
+    }
+
+    // الحساب العام لا يُعامل تلقائياً كعميل أو بائع؛ يظل كشف الحساب متاحاً فقط.
+    actions.add(
+      OutlinedButton.icon(
+        onPressed: onOpenAccount,
+        icon: const Icon(Icons.receipt_long_outlined),
+        label: const Text('كشف الحساب'),
+      ),
+    );
+
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: actions,
+      ),
+    );
   }
 }
 
@@ -470,61 +594,86 @@ class InventoryPage extends StatelessWidget {
     );
   }
 
-  Future<void> _showInventoryForm(BuildContext context) async {
-    final store = AppStoreScope.of(context);
-    String? sellerId = store.sellers.first.id;
-    final quantity = TextEditingController();
-    final note = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Text('إدخال كمية'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            DropdownButtonFormField<String>(
-                initialValue: sellerId,
-                items: store.sellers
-                    .map((s) =>
-                        DropdownMenuItem(value: s.id, child: Text(s.name)))
-                    .toList(),
-                onChanged: (v) => setState(() => sellerId = v),
-                decoration: const InputDecoration(labelText: 'البائع')),
-            TextField(
-                controller: quantity,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'الكمية')),
-            TextField(
-                controller: note,
-                decoration: const InputDecoration(labelText: 'ملاحظات')),
-          ]),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('إلغاء')),
-            FilledButton(
-                onPressed: () async {
-                  try {
-                    await store.addInventory(
-                        sellerId: sellerId!,
-                        quantity: double.parse(quantity.text),
-                        note: note.text);
-                    if (dialogContext.mounted) Navigator.pop(dialogContext);
-                  } catch (e) {
-                    if (context.mounted)
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text(e is FormatException
-                              ? e.message
-                              : 'تعذر الحفظ')));
-                  }
-                },
-                child: const Text('حفظ')),
-          ],
-        ),
-      ),
+  Future<void> _showInventoryForm(BuildContext context) =>
+      showInventoryEntryForm(context);
+}
+
+Future<void> showInventoryEntryForm(
+  BuildContext context, {
+  String? initialSellerId,
+}) async {
+  final store = AppStoreScope.of(context);
+  final sellers = store.sellers;
+  if (sellers.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('أضف بائعاً قبل إدخال كمية للمخزون')),
     );
-    quantity.dispose();
-    note.dispose();
+    return;
   }
+  String? sellerId = sellers.any((seller) => seller.id == initialSellerId)
+      ? initialSellerId
+      : sellers.first.id;
+  final quantity = TextEditingController();
+  final note = TextEditingController();
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: const Text('إدخال كمية'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<String>(
+            initialValue: sellerId,
+            items: sellers
+                .map((seller) => DropdownMenuItem(
+                    value: seller.id, child: Text(seller.name)))
+                .toList(),
+            onChanged: (value) => setState(() => sellerId = value),
+            decoration: const InputDecoration(labelText: 'البائع'),
+          ),
+          TextField(
+            controller: quantity,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'الكمية'),
+          ),
+          TextField(
+            controller: note,
+            decoration: const InputDecoration(labelText: 'ملاحظات'),
+          ),
+        ]),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await store.addInventory(
+                  sellerId: sellerId!,
+                  quantity: double.parse(quantity.text),
+                  note: note.text,
+                );
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(error is FormatException
+                          ? error.message
+                          : 'تعذر الحفظ: $error'),
+                    ),
+                  );
+                }
+              }
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    ),
+  );
+  quantity.dispose();
+  note.dispose();
 }
 
 class SalesPage extends StatefulWidget {
@@ -816,7 +965,8 @@ class _SalePartySearchFieldState extends State<_SalePartySearchField> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.resetToken != widget.resetToken) {
       controller.clear();
-    } else if (oldWidget.selectedId != widget.selectedId)
+    } else if (oldWidget.selectedId != widget.selectedId &&
+        widget.selectedId != null && widget.selectedId!.isNotEmpty)
       controller.text = widget.parties
               .where((party) => party.id == widget.selectedId)
               .firstOrNull
@@ -857,6 +1007,13 @@ class _SalePartySearchFieldState extends State<_SalePartySearchField> {
                   focusNode: fieldFocusNode,
                   onChanged: (value) {
                     widget.onTextChanged?.call(value);
+                    final selectedParty = widget.parties
+                        .where((party) => party.id == widget.selectedId)
+                        .firstOrNull;
+                    if (selectedParty != null &&
+                        selectedParty.name != value.trim()) {
+                      widget.onSelected('');
+                    }
                     setState(() {});
                   },
                   onEditingComplete: () => _handleExit(textController.text),
@@ -935,6 +1092,7 @@ class _ReportsPageState extends State<ReportsPage> {
   late final TextEditingController maxAmountController;
   Future<List<ReportTable>>? _reportsFuture;
   String _reportsFutureKey = '';
+  bool _reportSearchScenarioRecorded = false;
   String _summaryKey = '';
   double _filteredGross = 0;
   double _filteredExpenses = 0;
@@ -942,6 +1100,7 @@ class _ReportsPageState extends State<ReportsPage> {
   @override
   void initState() {
     super.initState();
+    unawaited(FirebaseUsageMeter.instance.recordScenario('فتح التقارير'));
     queryController = TextEditingController();
     minAmountController = TextEditingController();
     maxAmountController = TextEditingController();
@@ -954,6 +1113,16 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   void _onTextFilterChanged() {
+    final hasQuery = queryController.text.trim().isNotEmpty;
+    if (hasQuery && !_reportSearchScenarioRecorded) {
+      _reportSearchScenarioRecorded = true;
+      unawaited(FirebaseUsageMeter.instance.recordScenario(
+        'البحث داخل التقارير',
+        reason: 'فلترة محلية للتقارير',
+      ));
+    } else if (!hasQuery) {
+      _reportSearchScenarioRecorded = false;
+    }
     _filterDebounce?.cancel();
     _filterDebounce = Timer(const Duration(milliseconds: 280), () {
       if (mounted) setState(() {});
@@ -1198,6 +1367,17 @@ class _ReportsPageState extends State<ReportsPage> {
               Card(
                   child: ListTile(
                       leading: const CircleAvatar(
+                          child: Icon(Icons.account_balance_wallet_outlined)),
+                      title: const Text('تقرير المديونيات لجميع الأطراف'),
+                      subtitle: const Text(
+                          'الأرصدة القائمة للعملاء والموردين والحسابات العامة حتى نهاية الشهر المختار'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const PartyDebtsReportPage())))),
+              const SizedBox(height: 8),
+              Card(
+                  child: ListTile(
+                      leading: const CircleAvatar(
                           child: Icon(Icons.account_tree_outlined)),
                       title: const Text('دفتر الأستاذ'),
                       subtitle: const Text(
@@ -1205,6 +1385,17 @@ class _ReportsPageState extends State<ReportsPage> {
                       trailing: const Icon(Icons.chevron_left),
                       onTap: () => Navigator.of(context).push(MaterialPageRoute(
                           builder: (_) => const GeneralLedgerPage())))),
+              const SizedBox(height: 8),
+              Card(
+                  child: ListTile(
+                      leading: const CircleAvatar(
+                          child: Icon(Icons.fact_check_outlined)),
+                      title: const Text('مطابقة الصندوق مع دفتر القيود'),
+                      subtitle: const Text(
+                          'فحص حركات الصناديق مقابل حساباتها في دفتر الأستاذ، وعرض الفروق دون تعديل البيانات'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const CashLedgerReconciliationPage())))),
               const SizedBox(height: 8),
               _ReportCard(
                   label: 'إجمالي المبيعات',
@@ -1501,6 +1692,24 @@ class _GlobalAdminManagementLink extends StatelessWidget {
       );
 }
 
+class _GlobalFirebaseUsageDiagnosticsLink extends StatelessWidget {
+  const _GlobalFirebaseUsageDiagnosticsLink();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+        future: TenantAccessService().isSuperAdmin(),
+        builder: (context, snapshot) {
+          if (snapshot.data != true) return const SizedBox.shrink();
+          return _SettingsLink(
+            icon: Icons.query_stats_outlined,
+            title: 'تشخيص استهلاك Firebase',
+            subtitle: 'قياسات محلية للقراءات والكتابات والمزامنة على هذا الجهاز',
+            page: const FirebaseUsageDiagnosticsPage(),
+          );
+        },
+      );
+}
+
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
   @override
@@ -1567,6 +1776,7 @@ class SettingsPage extends StatelessWidget {
               child: Text('الحماية والوصول',
                   style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16))),
           const _GlobalAdminManagementLink(),
+          const _GlobalFirebaseUsageDiagnosticsLink(),
           _SettingsActionCard(
               icon: Icons.security_outlined,
               title: 'حماية التطبيق',
@@ -3522,6 +3732,10 @@ class SaleDetailsPage extends StatelessWidget {
             FilledButton(
               onPressed: () async {
                 try {
+                  unawaited(FirebaseUsageMeter.instance.recordScenario(
+                    'تعديل عملية',
+                    reason: 'حفظ تعديل سجل بيع محلي',
+                  ));
                   await AppStore.instance.updateSale(
                       saleId: sale.id,
                       quantity: double.parse(quantity.text),
@@ -3568,6 +3782,10 @@ class SaleDetailsPage extends StatelessWidget {
                   FilledButton(
                       onPressed: () async {
                         try {
+                          unawaited(FirebaseUsageMeter.instance.recordScenario(
+                            'تسجيل دفعة أو قبض',
+                            reason: 'حفظ دفعة على عملية بيع',
+                          ));
                           await AppStoreScope.of(context).addPayment(
                               saleId: sale.id,
                               amount: double.parse(amount.text),
@@ -4159,6 +4377,10 @@ class _DirectPaymentPageState extends State<DirectPaymentPage> {
     try {
       final sourceParts = source!.split(':');
       final destinationParts = destination!.split(':');
+      unawaited(FirebaseUsageMeter.instance.recordScenario(
+        'تسجيل دفعة أو قبض',
+        reason: 'حفظ حركة قبض أو تحويل محلية',
+      ));
       await AppStoreScope.of(context).addPaymentTransfer(
           sourceId: sourceParts.sublist(1).join(':'),
           sourceType: sourceParts.first,
@@ -6523,7 +6745,7 @@ class _MonthlyFinancialReportPageState
       ('المصروفات', current.expenses, previous.expenses),
       ('الضرائب', current.taxes, previous.taxes),
       ('العمولات', current.fees, previous.fees),
-      ('صافي النتيجة', current.net, previous.net),
+      ('صافي دخل الوسيط', current.net, previous.net),
     ];
     return ReportTable(
       title: 'التقرير المالي الشهري ${currentMonth.month}/${currentMonth.year}',
@@ -6596,6 +6818,9 @@ class _MonthlyFinancialReportPageState
     final taxes = sales.fold<double>(0, (sum, s) => sum + s.taxes);
     final fees =
         sales.fold<double>(0, (sum, s) => sum + s.fees + s.customerFee);
+    final manualTaxes = app.dailyTaxes
+        .where((tax) => inRange(tax.createdAt))
+        .fold<double>(0, (sum, tax) => sum + tax.amount);
     final paid = payments.fold<double>(0, (sum, p) => sum + p.amount);
     final expensesTotal = expenses.fold<double>(0, (sum, e) => sum + e.amount);
     return _MonthlySnapshot(
@@ -6604,7 +6829,11 @@ class _MonthlyFinancialReportPageState
         expenses: expensesTotal,
         taxes: taxes,
         fees: fees,
-        net: gross - fees - taxes - expensesTotal,
+        net: calculateBrokerNetIncome(
+          commissionIncome: fees,
+          operatingTaxes: manualTaxes,
+          expenses: expensesTotal,
+        ),
         salesCount: sales.length,
         paymentsCount: payments.length,
         expensesCount: expenses.length);
@@ -7010,6 +7239,10 @@ class _TransactionEntryPageState extends State<TransactionEntryPage> {
   void initState() {
     super.initState();
     _selectedTab = widget.initialTab.clamp(0, 1).toInt();
+    unawaited(FirebaseUsageMeter.instance.recordScenario(
+      _selectedTab == 0 ? 'فتح نموذج البيع' : 'فتح نموذج القبض',
+      reason: 'فتح نموذج الإدخال المحلي',
+    ));
   }
 
   @override
@@ -7039,7 +7272,14 @@ class _TransactionEntryPageState extends State<TransactionEntryPage> {
                 ],
                 selected: {_selectedTab},
                 onSelectionChanged: (selection) {
-                  setState(() => _selectedTab = selection.first);
+                  final nextTab = selection.first;
+                  if (nextTab != _selectedTab) {
+                    unawaited(FirebaseUsageMeter.instance.recordScenario(
+                      nextTab == 0 ? 'فتح نموذج البيع' : 'فتح نموذج القبض',
+                      reason: 'تبديل نوع نموذج الإدخال',
+                    ));
+                  }
+                  setState(() => _selectedTab = nextTab);
                 },
                 showSelectedIcon: false,
                 expandedInsets: EdgeInsets.zero,
@@ -7072,8 +7312,41 @@ class _TransactionEntryPageState extends State<TransactionEntryPage> {
   }
 }
 
+/// يفتح نموذج البيع السريع داخل Bottom Sheet ويعيد استخدام نموذج الحفظ الأصلي.
+Future<void> showQuickSaleForm(
+  BuildContext context, {
+  String? initialPartyId,
+  String? initialPartyRole,
+}) {
+  return showQuickFormSheet(
+    context: context,
+    title: 'عملية بيع جديدة',
+    icon: Icons.add_shopping_cart_rounded,
+    child: _EmbeddedSaleForm(
+      initialPartyId: initialPartyId,
+      initialPartyRole: initialPartyRole,
+    ),
+  );
+}
+
+/// يفتح نموذج الدفع السريع داخل Bottom Sheet ويعيد استخدام نموذج التحويل الأصلي.
+Future<void> showQuickPaymentForm(BuildContext context) {
+  return showQuickFormSheet(
+    context: context,
+    title: 'تسجيل دفعة',
+    icon: Icons.payments_outlined,
+    child: const _EmbeddedPaymentForm(),
+  );
+}
+
 class _EmbeddedSaleForm extends StatefulWidget {
-  const _EmbeddedSaleForm();
+  const _EmbeddedSaleForm({
+    this.initialPartyId,
+    this.initialPartyRole,
+  });
+
+  final String? initialPartyId;
+  final String? initialPartyRole;
 
   @override
   State<_EmbeddedSaleForm> createState() => _EmbeddedSaleFormState();
@@ -7102,6 +7375,11 @@ class _EmbeddedSaleFormState extends State<_EmbeddedSaleForm> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialPartyRole == 'seller') {
+      sellerId = widget.initialPartyId;
+    } else if (widget.initialPartyRole == 'customer') {
+      customerId = widget.initialPartyId;
+    }
     final store = AppStore.instance;
     buyerFee.text = '${store.customerFeeRate}';
     sellerFeeRate.text = '${store.feeRate}';
@@ -7195,6 +7473,10 @@ class _EmbeddedSaleFormState extends State<_EmbeddedSaleForm> {
         roleLabel: 'العميل',
       );
       if (customerId == null) return;
+      unawaited(FirebaseUsageMeter.instance.recordScenario(
+        'إضافة عملية بيع',
+        reason: 'حفظ عملية بيع محلياً',
+      ));
       await store.addSale(
         sellerId: sellerId!,
         customerId: customerId!,
@@ -7846,4 +8128,478 @@ class _EntryResponsiveRow extends StatelessWidget {
       },
     );
   }
+}
+
+
+/// تقرير تاريخي موحد لأرصدة جميع الأطراف، يعتمد دفتر الأستاذ فقط حتى
+/// نهاية الشهر المختار؛ ولا يعيد جمع المبيعات أو الدفعات منعاً لازدواج القيود.
+class PartyDebtsReportPage extends StatefulWidget {
+  const PartyDebtsReportPage({super.key});
+
+  @override
+  State<PartyDebtsReportPage> createState() => _PartyDebtsReportPageState();
+}
+
+class _PartyDebtsReportPageState extends State<PartyDebtsReportPage> {
+  late DateTime _month;
+  String _query = '';
+  String _balanceFilter = 'الكل';
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _month = DateTime(now.year, now.month);
+    LedgerStore.instance.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    LedgerStore.instance.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  DateTime get _periodEnd => DateTime(_month.year, _month.month + 1);
+
+  String get _monthLabel =>
+      '${_month.year}-${_month.month.toString().padLeft(2, '0')}';
+
+  List<_PartyDebtRow> _rows(AppStore store) {
+    final rows = <_PartyDebtRow>[];
+    for (final party in store.parties) {
+      final entries = LedgerStore.instance.entriesFor(party.id)
+          .where((entry) => entry.createdAt.isBefore(_periodEnd));
+      var debit = 0.0;
+      var credit = 0.0;
+      for (final entry in entries) {
+        debit += entry.debit;
+        credit += entry.credit;
+      }
+      final net = debit - credit;
+      final row = _PartyDebtRow(
+        party: party,
+        owedByParty: net > 0 ? net : 0,
+        owedToParty: net < 0 ? -net : 0,
+      );
+      if (_query.trim().isNotEmpty &&
+          !party.name.toLowerCase().contains(_query.trim().toLowerCase()) &&
+          !party.phone.toLowerCase().contains(_query.trim().toLowerCase())) {
+        continue;
+      }
+      if (_balanceFilter == 'عليه' && row.owedByParty <= 0) continue;
+      if (_balanceFilter == 'له' && row.owedToParty <= 0) continue;
+      if (_balanceFilter == 'متوازن' && net.abs() > 0.005) continue;
+      rows.add(row);
+    }
+    rows.sort((a, b) => b.netBalance.abs().compareTo(a.netBalance.abs()));
+    return rows;
+  }
+
+  Future<void> _changeMonth(int delta) async {
+    setState(() => _month = DateTime(_month.year, _month.month + delta));
+  }
+
+  Future<void> _pickMonth() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _month,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: 'اختر تاريخاً من الشهر المطلوب',
+    );
+    if (picked != null) {
+      setState(() => _month = DateTime(picked.year, picked.month));
+    }
+  }
+
+  ReportTable _toReport(List<_PartyDebtRow> rows) {
+    final data = rows.map((row) => [
+      row.party.name,
+      partyRoleLabel(row.party),
+      formatWholeDown(row.owedToParty),
+      formatWholeDown(row.owedByParty),
+      row.netBalance.abs() < 0.005
+          ? 'متوازن'
+          : row.netBalance > 0
+              ? 'عليه ${formatWholeDown(row.netBalance)}'
+              : 'له ${formatWholeDown(-row.netBalance)}',
+    ]).toList();
+    final totalTo = rows.fold<double>(0, (sum, row) => sum + row.owedToParty);
+    final totalBy = rows.fold<double>(0, (sum, row) => sum + row.owedByParty);
+    return ReportTable(
+      title: 'تقرير المديونيات لجميع الأطراف - حتى $_monthLabel',
+      headers: const ['الطرف', 'نوع الطرف', 'له', 'عليه', 'الرصيد'],
+      rows: data,
+      totals: [[
+        'الإجمالي',
+        '',
+        formatWholeDown(totalTo),
+        formatWholeDown(totalBy),
+        'الصافي ${formatWholeDown(totalBy - totalTo)}',
+      ]],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = AppStoreScope.of(context);
+    final rows = _rows(store);
+    final totalTo = rows.fold<double>(0, (sum, row) => sum + row.owedToParty);
+    final totalBy = rows.fold<double>(0, (sum, row) => sum + row.owedByParty);
+    final countOwedBy = rows.where((row) => row.owedByParty > 0).length;
+    final countOwedTo = rows.where((row) => row.owedToParty > 0).length;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('تقرير المديونيات'),
+        actions: [
+          IconButton(
+            tooltip: 'مشاركة PDF',
+            onPressed: () => ReportExportService.shareSinglePdf(_toReport(rows)),
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+          ),
+          IconButton(
+            tooltip: 'تصدير Excel',
+            onPressed: () => ReportExportService.shareSingleExcel(_toReport(rows)),
+            icon: const Icon(Icons.table_view_outlined),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: () => _changeMonth(-1),
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                  Expanded(
+                    child: TextButton.icon(
+                      onPressed: _pickMonth,
+                      icon: const Icon(Icons.calendar_month),
+                      label: Text(_monthLabel,
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => _changeMonth(1),
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          TextField(
+            onChanged: (value) => setState(() => _query = value),
+            decoration: const InputDecoration(
+              labelText: 'ابحث باسم الطرف أو رقم الهاتف',
+              prefixIcon: Icon(Icons.search),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'الكل', label: Text('الكل')),
+              ButtonSegment(value: 'عليه', label: Text('عليه')),
+              ButtonSegment(value: 'له', label: Text('له')),
+              ButtonSegment(value: 'متوازن', label: Text('متوازن')),
+            ],
+            selected: {_balanceFilter},
+            onSelectionChanged: (value) =>
+                setState(() => _balanceFilter = value.first),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _DebtMetric(label: 'إجمالي لنا', value: money(totalBy),
+                  count: countOwedBy),
+              _DebtMetric(label: 'إجمالي علينا', value: money(totalTo),
+                  count: countOwedTo),
+              _DebtMetric(label: 'الصافي', value: money(totalBy - totalTo)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text('الأطراف: ${rows.length}',
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+          if (rows.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: Text('لا توجد حسابات مطابقة للفلاتر')),
+              ),
+            ),
+          ...rows.map((row) => Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                child: Icon(row.netBalance > 0
+                    ? Icons.arrow_downward
+                    : row.netBalance < 0
+                        ? Icons.arrow_upward
+                        : Icons.balance),
+              ),
+              title: Text(row.party.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(
+                '${partyRoleLabel(row.party)} · '
+                '${row.owedByParty > 0 ? 'عليه لنا: ${money(row.owedByParty)}' : row.owedToParty > 0 ? 'له علينا: ${money(row.owedToParty)}' : 'متوازن'}',
+              ),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => CurrentAccountPartyPage(
+                  accountId: row.party.id,
+                  name: 'كشف حساب ${row.party.name}',
+                ),
+              )),
+            ),
+          )),
+          const SizedBox(height: 8),
+          Text(
+            'الرصيد تراكمي حتى نهاية الشهر المحدد، ويشمل الأرصدة الافتتاحية والقيود المرحلة المسجلة في دفتر الأستاذ.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PartyDebtRow {
+  const _PartyDebtRow({
+    required this.party,
+    required this.owedByParty,
+    required this.owedToParty,
+  });
+  final Party party;
+  final double owedByParty;
+  final double owedToParty;
+  double get netBalance => owedByParty - owedToParty;
+}
+
+class _DebtMetric extends StatelessWidget {
+  const _DebtMetric({required this.label, required this.value, this.count});
+  final String label;
+  final String value;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 155,
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 6),
+            Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+            if (count != null) Text('$count طرف'),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+
+/// تشخيص محاسبي للقراءة فقط: لا ينشئ قيوداً ولا يغير حركات الصناديق.
+class CashLedgerReconciliationPage extends StatefulWidget {
+  const CashLedgerReconciliationPage({super.key});
+
+  @override
+  State<CashLedgerReconciliationPage> createState() =>
+      _CashLedgerReconciliationPageState();
+}
+
+class _CashLedgerReconciliationPageState
+    extends State<CashLedgerReconciliationPage> {
+  bool _loading = true;
+  String _filter = 'الكل';
+  List<CashLedgerReconciliationItem> _items = const [];
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _runAudit();
+  }
+
+  Future<void> _runAudit() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await LedgerStore.instance.reloadFromStorage();
+      if (!mounted) return;
+      final store = AppStoreScope.of(context);
+      final results = CashLedgerReconciliation.audit(
+        movements: store.cashMovements,
+        entries: LedgerStore.instance.entries,
+      );
+      setState(() {
+        _items = results;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$error';
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _filter == 'الكل'
+        ? _items
+        : _items.where((item) =>
+            _filter == 'حركة بلا قيد'
+                ? item.ledgerMissing
+                : _filter == 'قيد بلا حركة'
+                    ? item.movementMissing
+                    : !item.ledgerMissing &&
+                        !item.movementMissing &&
+                        item.difference.abs() > 0.005).toList();
+    final missingLedger =
+        _items.where((item) => item.ledgerMissing).length;
+    final missingMovement =
+        _items.where((item) => item.movementMissing).length;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('مطابقة الصندوق ودفتر القيود'),
+        actions: [
+          IconButton(
+            tooltip: 'إعادة الفحص',
+            onPressed: _loading ? null : _runAudit,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('فحص قراءة فقط',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'يقارن صافي أثر حركة كل صندوق بالقيد المحاسبي المرتبط بالمرجع نفسه. لا يتم تعديل أو ترحيل أو تسوية أي سجل.',
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    _DebtMetric(label: 'الفروق المكتشفة', value: ' ${_items.length}'),
+                    _DebtMetric(label: 'حركة بلا قيد', value: ' $missingLedger'),
+                    _DebtMetric(label: 'قيد بلا حركة', value: ' $missingMovement'),
+                  ]),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            value: _filter,
+            decoration: const InputDecoration(labelText: 'تصفية نتائج الفحص'),
+            items: const ['الكل', 'حركة بلا قيد', 'قيد بلا حركة', 'فرق مبلغ']
+                .map((value) =>
+                    DropdownMenuItem(value: value, child: Text(value)))
+                .toList(),
+            onChanged: (value) => setState(() => _filter = value ?? 'الكل'),
+          ),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          if (_error != null)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text('تعذر إتمام الفحص: $_error'),
+              ),
+            ),
+          if (!_loading && _error == null && _items.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'لم تظهر فروق حسب المرجع ورقم الصندوق في البيانات المحملة. هذا فحص تقني للمطابقة وليس اعتماداً نهائياً للقوائم المالية.',
+                ),
+              ),
+            ),
+          if (!_loading && _error == null && visible.isEmpty && _items.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('لا توجد نتائج ضمن نوع التصفية المحدد.'),
+            ),
+          ...visible.map((item) => Card(
+                child: ExpansionTile(
+                  leading: Icon(
+                    item.ledgerMissing || item.movementMissing
+                        ? Icons.warning_amber_rounded
+                        : Icons.compare_arrows,
+                  ),
+                  title: Text('مرجع: ${item.reference}'),
+                  subtitle: Text('الصندوق: ${item.cashBoxId}'),
+                  childrenPadding:
+                      const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  children: [
+                    _reconciliationLine(
+                        'أثر حركات الصندوق', money(item.movementEffect)),
+                    _reconciliationLine(
+                        'أثر دفتر القيود', money(item.ledgerEffect)),
+                    _reconciliationLine(
+                        'الفرق (الحركة - القيد)', money(item.difference)),
+                    _reconciliationLine(
+                        'عدد الحركات', '${item.movementCount}'),
+                    _reconciliationLine(
+                        'عدد سطور القيود', '${item.ledgerLineCount}'),
+                    Text(
+                      item.ledgerMissing
+                          ? 'تنبيه: توجد حركة صندوق ولا يظهر قيد مطابق لهذا المرجع والصندوق.'
+                          : item.movementMissing
+                              ? 'تنبيه: يوجد قيد صندوق دون حركة مقابلة بهذا المرجع.'
+                              : 'تنبيه: أثر الحركة والقيد غير متساوي؛ راجع المرجع والقيود المرتبطة.',
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              )),
+          const SizedBox(height: 12),
+          Text(
+            'تنبيه محاسبي: قد تظهر فروق في العمليات القديمة أو التحويلات/العكس التي تستخدم مراجع غير متطابقة. راجع كل حالة قبل اتخاذ أي إجراء يدوي.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _reconciliationLine(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Expanded(child: Text(label)),
+            const SizedBox(width: 8),
+            Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ],
+        ),
+      );
 }

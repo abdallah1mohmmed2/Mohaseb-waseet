@@ -130,7 +130,11 @@ void main() {
         reason: 'يجب أن يبقى خيط الواجهة قادرًا على تنفيذ نبضات أثناء التقرير');
     print('PERF_3000 elapsed_ms=${result.elapsed.inMilliseconds} '
         'heartbeats=${result.heartbeatCount} pdf_bytes=${result.bytes}');
-  }, timeout: const Timeout(Duration(minutes: 3)));
+  },
+      timeout: const Timeout(Duration(minutes: 3)),
+      skip: !File('/home/ubuntu/market_accounting/market_accounting_3000_named_light_backup.json').existsSync()
+          ? 'يتطلب ملف بيانات أداء 3000 عملية غير مرفق بالمستودع.'
+          : false);
 
   test('report worker remains responsive with 10,000 operations', () async {
     final data = await loadBackup(
@@ -145,5 +149,9 @@ void main() {
         reason: 'يجب ألا يتوقف خيط الواجهة أثناء التجميع والتوليد');
     print('PERF_10000 elapsed_ms=${result.elapsed.inMilliseconds} '
         'heartbeats=${result.heartbeatCount} pdf_bytes=${result.bytes}');
-  }, timeout: const Timeout(Duration(minutes: 5)));
+  },
+      timeout: const Timeout(Duration(minutes: 5)),
+      skip: !File('/home/ubuntu/market_accounting/market_accounting_10000_named_real_names_backup.json').existsSync()
+          ? 'يتطلب ملف بيانات أداء 10000 عملية غير مرفق بالمستودع.'
+          : false);
 }

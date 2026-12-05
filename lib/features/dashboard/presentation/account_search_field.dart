@@ -39,12 +39,17 @@ class AccountSearchFieldState extends State<AccountSearchField> {
 
   void _handleTextChanged() {
     widget.onTextChanged?.call(controller.text);
+    final selectedName = selected?['name'];
+    if (widget.selectedKey != null && selectedName != controller.text) {
+      widget.onSelected(null);
+    }
   }
 
   @override
   void didUpdateWidget(covariant AccountSearchField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedKey != widget.selectedKey) {
+    if (oldWidget.selectedKey != widget.selectedKey &&
+        widget.selectedKey != null) {
       controller.text = selected?['name'] ?? '';
     }
   }

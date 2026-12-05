@@ -260,6 +260,9 @@ void main() {
     final store = AppStore.instance;
     store.parties.clear();
     store.sales.clear();
+    // This assertion checks the sale reference, so enable the reference column
+    // explicitly instead of relying on the tenant's display preference.
+    store.showReportReferences = true;
     final seller = Party(
         id: 'BATCH-SELLER',
         name: 'الرعوي صالح',

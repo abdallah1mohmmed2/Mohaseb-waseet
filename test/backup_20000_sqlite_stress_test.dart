@@ -129,7 +129,7 @@ void main() {
     final pdfMs = pdfWatch.elapsedMilliseconds;
     expect(pdfBytes.length, greaterThan(4));
     expect(utf8.decode(pdfBytes.take(4).toList()), '%PDF');
-    await File('/home/ubuntu/market_accounting/report_20000_preview_test.pdf')
+    await File('${Directory.systemTemp.path}/report_20000_preview_test.pdf')
         .writeAsBytes(pdfBytes, flush: true);
 
     final backupWatch = Stopwatch()..start();
@@ -165,12 +165,15 @@ void main() {
       ..writeln('BACKUP_EXPORT_MS=$backupMs')
       ..writeln('FISCAL_PREVIEW_RECORDS=${fiscalPreview.totalRecords}')
       ..writeln('COUNTS=${jsonEncode(counts)}');
-    await File(
-            '/home/ubuntu/market_accounting/backup_20000_sqlite_stress_metrics.txt')
+    await File('${Directory.systemTemp.path}/backup_20000_sqlite_stress_metrics.txt')
         .writeAsString(metrics.toString());
     print(metrics);
 
     await sqlite.close();
     await tempDirectory.delete(recursive: true);
-  }, timeout: const Timeout(Duration(minutes: 10)));
+  },
+      timeout: const Timeout(Duration(minutes: 10)),
+      skip: !File('/home/ubuntu/market_accounting/market_accounting_20000_comprehensive_test_backup.json').existsSync()
+          ? 'يتطلب نسخة اختبار محلية كبيرة غير مرفقة بالمستودع.'
+          : false);
 }

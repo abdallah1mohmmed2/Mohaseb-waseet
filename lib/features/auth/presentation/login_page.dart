@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../data/firebase_auth_service.dart';
+import '../../../core/sync/firebase_usage_meter.dart';
 import 'tenant_gate.dart';
 
 class LoginPage extends StatefulWidget {
@@ -24,6 +27,15 @@ class _LoginPageState extends State<LoginPage> {
   final _authService = FirebaseAuthService();
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(FirebaseUsageMeter.instance.recordScenario(
+      'تشغيل دون تسجيل دخول',
+      reason: 'ظهور شاشة تسجيل الدخول',
+    ));
+  }
+
+  @override
   void dispose() {
     _email.dispose();
     _password.dispose();
@@ -37,6 +49,10 @@ class _LoginPageState extends State<LoginPage> {
           'لم يتم إعداد Firebase لهذا التطبيق بعد. أضف ملفات Firebase ثم أعد التشغيل.');
       return;
     }
+    unawaited(FirebaseUsageMeter.instance.recordScenario(
+      'تسجيل الدخول',
+      reason: 'بدء Firebase Authentication؛ لا يحتسب قراءة Firestore',
+    ));
     setState(() => _loading = true);
     try {
       await _authService.signIn(email: _email.text, password: _password.text);

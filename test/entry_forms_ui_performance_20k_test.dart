@@ -111,9 +111,10 @@ void main() {
     measurements['receipt_tab_switches_included'] = 3;
     measurements
         .forEach((key, value) => report.writeln('${key.toUpperCase()}=$value'));
-    await File(
-            '/home/ubuntu/market_accounting/entry_forms_ui_performance_20k_metrics.txt')
+    await File('${Directory.systemTemp.path}/entry_forms_ui_performance_20k_metrics.txt')
         .writeAsString(report.toString());
     print(report);
-  }, timeout: const Timeout(Duration(minutes: 5)));
+  },
+      timeout: const Timeout(Duration(minutes: 5)),
+      skip: !File('/home/ubuntu/market_accounting/market_accounting_20000_comprehensive_test_backup.json').existsSync());
 }

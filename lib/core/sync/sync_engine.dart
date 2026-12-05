@@ -21,6 +21,7 @@ class SyncOutboxItem {
     required this.createdAt,
     required this.attempts,
     required this.status,
+    this.expectedRevision,
   });
 
   final String id;
@@ -34,6 +35,8 @@ class SyncOutboxItem {
   final DateTime createdAt;
   final int attempts;
   final SyncItemStatus status;
+  /// Cloud revision observed before this local edit; null means no safe baseline.
+  final int? expectedRevision;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -46,6 +49,7 @@ class SyncOutboxItem {
         'deviceId': deviceId,
         'createdAt': createdAt.toUtc().toIso8601String(),
         'attempts': attempts,
+        'expectedRevision': expectedRevision,
       };
 
   static SyncOutboxItem fromRow(Map<String, Object?> row) {
@@ -62,6 +66,7 @@ class SyncOutboxItem {
       createdAt: DateTime.tryParse('${row['created_at']}') ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       attempts: (row['attempts'] as num?)?.toInt() ?? 0,
+      expectedRevision: (row['expected_revision'] as num?)?.toInt(),
       status: SyncItemStatus.values.firstWhere(
         (value) => value.name == status,
         orElse: () => SyncItemStatus.pending,
@@ -122,8 +127,49 @@ class SyncOutboxRepository {
     required int schemaVersion,
     required String deviceId,
     DatabaseExecutor? executor,
+    bool forcePending = false,
   }) async {
     final db = executor ?? await store.database;
+    final payloadJson = _canonicalJson(payload);
+    final revisionRows = await db.query(
+      'sync_entity_revisions',
+      columns: ['cloud_revision'],
+      where: 'tenant_id = ? AND entity_type = ? AND entity_id = ?',
+      whereArgs: [tenantId, entityType, entityId],
+      limit: 1,
+    );
+    final expectedRevision = revisionRows.isEmpty
+        ? 0 // Baseline 0 represents a new entity; transaction confirms it is absent.
+        : (revisionRows.first['cloud_revision'] as num?)?.toInt();
+    final existing = await db.query(
+      'sync_outbox',
+      where: 'id = ? AND tenant_id = ?',
+      whereArgs: [id, tenantId],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) {
+      final row = existing.first;
+      var samePayload = false;
+      try {
+        final decoded = jsonDecode('${row['payload_json']}');
+        if (decoded is Map<String, dynamic>) {
+          samePayload = _canonicalJson(decoded) == payloadJson;
+        }
+      } catch (_) {
+        // Legacy/corrupt payloads must not block a valid replacement event.
+        samePayload = false;
+      }
+      final sameIdentity = row['entity_type'] == entityType &&
+          row['entity_id'] == entityId &&
+          row['operation'] == operation &&
+          row['schema_version'] == schemaVersion &&
+          row['device_id'] == deviceId;
+      if (samePayload && sameIdentity && !forcePending) {
+        // Avoid resetting pending/failed/processing/synced records on every
+        // full local snapshot. Synced identical rows are never re-uploaded.
+        return;
+      }
+    }
     await db.insert(
       'sync_outbox',
       {
@@ -132,17 +178,17 @@ class SyncOutboxRepository {
         'entity_type': entityType,
         'entity_id': entityId,
         'operation': operation,
-        'payload_json': jsonEncode(payload),
+        'payload_json': payloadJson,
         'schema_version': schemaVersion,
         'device_id': deviceId,
         'created_at': DateTime.now().toUtc().toIso8601String(),
         'attempts': 0,
         'next_attempt_at': null,
         'status': 'pending',
+        'processing_started_at': null,
         'last_error': '',
+        'expected_revision': expectedRevision,
       },
-      // replace مهم عند تعديل نفس العملية؛ يجب أن تُستبدل الحمولة القديمة
-      // وتعود العملية إلى pending بدل تجاهل التعديل.
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
@@ -164,11 +210,12 @@ class SyncOutboxRepository {
     if (rows.isEmpty) return const [];
 
     final ids = rows.map((row) => '${row['id']}').toList(growable: false);
+    final processingStartedAt = DateTime.now().toUtc().toIso8601String();
     await db.transaction((tx) async {
       for (final id in ids) {
         await tx.update(
           'sync_outbox',
-          {'status': 'processing'},
+          {'status': 'processing', 'processing_started_at': processingStartedAt},
           where: 'id = ?',
           whereArgs: [id],
         );
@@ -190,23 +237,34 @@ class SyncOutboxRepository {
         'next_attempt_at': null,
         'last_error': 'استرداد تلقائي بعد توقف عملية المزامنة',
       },
-      where: "status = 'processing' AND created_at <= ?",
+      where: "status = 'processing' AND COALESCE(processing_started_at, created_at) <= ?",
       whereArgs: [cutoff],
     );
   }
 
-  Future<void> markSynced(Iterable<String> ids) async {
-    final list = ids.toList(growable: false);
+  Future<void> markSynced(Iterable<SyncOutboxItem> items) async {
+    final list = items.toList(growable: false);
     if (list.isEmpty) return;
     final db = await store.database;
     await db.transaction((tx) async {
-      for (final id in list) {
-        await tx.update(
+      for (final item in list) {
+        final changed = await tx.update(
           'sync_outbox',
-          {'status': 'synced', 'last_error': '', 'next_attempt_at': null},
-          where: 'id = ?',
-          whereArgs: [id],
+          {'status': 'synced', 'last_error': '', 'next_attempt_at': null, 'processing_started_at': null},
+          where: "id = ? AND status = 'processing' AND payload_json = ?",
+          whereArgs: [item.id, item.payloadJson],
         );
+        // Advance local baseline only if this exact payload was acknowledged.
+        // Stale completions must never update revision metadata for newer edits.
+        if (changed == 1 && item.expectedRevision != null) {
+          await tx.insert('sync_entity_revisions', {
+            'tenant_id': item.tenantId,
+            'entity_type': item.entityType,
+            'entity_id': item.entityId,
+            'cloud_revision': item.expectedRevision! + 1,
+            'observed_at': DateTime.now().toUtc().toIso8601String(),
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
       }
     });
   }
@@ -228,32 +286,34 @@ class SyncOutboxRepository {
           'sync_outbox',
           {
             'status': 'failed',
+            'processing_started_at': null,
             'attempts': attempts,
             'next_attempt_at': next,
             'last_error':
                 error.length > 1000 ? error.substring(0, 1000) : error,
           },
-          where: 'id = ?',
-          whereArgs: [item.id],
+          where: "id = ? AND status = 'processing' AND payload_json = ?",
+          whereArgs: [item.id, item.payloadJson],
         );
       }
     });
   }
 
-  Future<void> markConflict(Iterable<String> ids,
+  Future<void> markConflict(Iterable<SyncOutboxItem> items,
       {required String error}) async {
     final db = await store.database;
     await db.transaction((tx) async {
-      for (final id in ids) {
+      for (final item in items) {
         await tx.update(
           'sync_outbox',
           {
             'status': 'conflict',
+            'processing_started_at': null,
             'last_error':
                 error.length > 1000 ? error.substring(0, 1000) : error,
           },
-          where: 'id = ?',
-          whereArgs: [id],
+          where: "id = ? AND status = 'processing' AND payload_json = ?",
+          whereArgs: [item.id, item.payloadJson],
         );
       }
     });
@@ -288,7 +348,7 @@ class SyncEngine {
       }
       try {
         final successfulIds = await transport.push(items);
-        await outbox.markSynced(successfulIds);
+        await outbox.markSynced(items.where((item) => successfulIds.contains(item.id)));
         final failedItems = items
             .where((item) => !successfulIds.contains(item.id))
             .toList(growable: false);
@@ -303,7 +363,7 @@ class SyncEngine {
         );
       } on SyncTransportException catch (error) {
         final successfulIds = error.successfulIds;
-        await outbox.markSynced(successfulIds);
+        await outbox.markSynced(items.where((item) => successfulIds.contains(item.id)));
         final failedItems = items
             .where((item) => !successfulIds.contains(item.id))
             .toList(growable: false);
@@ -316,7 +376,7 @@ class SyncEngine {
             message: 'انقطع الاتصال؛ ستتم إعادة المحاولة تلقائيًا',
           );
         }
-        await outbox.markConflict(failedItems.map((item) => item.id),
+        await outbox.markConflict(failedItems,
             error: error.toString());
         return SyncRunResult(
           pushed: successfulIds.length,
@@ -329,4 +389,17 @@ class SyncEngine {
       _running = false;
     }
   }
+}
+
+/// Stable JSON representation used to detect unchanged outbox payloads.
+String _canonicalJson(Map<String, dynamic> value) =>
+    jsonEncode(_canonicalSyncValue(value));
+
+dynamic _canonicalSyncValue(dynamic value) {
+  if (value is Map) {
+    final keys = value.keys.map((key) => '$key').toList()..sort();
+    return {for (final key in keys) key: _canonicalSyncValue(value[key])};
+  }
+  if (value is List) return value.map(_canonicalSyncValue).toList();
+  return value;
 }

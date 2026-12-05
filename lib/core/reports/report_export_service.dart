@@ -20,6 +20,7 @@ import 'report_cache.dart';
 import 'smart_report_cache.dart';
 import 'pdf_resource_cache.dart';
 import '../utils/number_formatters.dart';
+import 'broker_net_income_calculation.dart';
 
 List<ReportTable> _buildReportIsolate(Map<String, dynamic> payload) {
   final store = AppStore.detachedForReport();
@@ -217,26 +218,19 @@ class ReportExportService {
         store.showReportReferences,
         store.pdfTemplate,
         jsonEncode(store.terms),
+        officialTemplateCacheKey,
       ].join('|');
 
+  /// الهوية البصرية الرسمية المستوحاة من قالب Water، مع إبقاء بيانات
+  /// الشركة والشعار مأخوذة من إعدادات محاسب وسيط.
   static PdfTemplatePalette palette(AppStore store) =>
-      switch (store.pdfTemplate) {
-        'noir' => const PdfTemplatePalette(
-            primary: PdfColor.fromInt(0xFF202A44),
-            secondary: PdfColor.fromInt(0xFFEEF1F7),
-            accent: PdfColor.fromInt(0xFFE2A93B),
-            name: 'Noir Executive'),
-        'emerald' => const PdfTemplatePalette(
-            primary: PdfColor.fromInt(0xFF087F73),
-            secondary: PdfColor.fromInt(0xFFE9F7F3),
-            accent: PdfColor.fromInt(0xFFDAA520),
-            name: 'Emerald Ledger'),
-        _ => const PdfTemplatePalette(
-            primary: PdfColor.fromInt(0xFF5B5FEF),
-            secondary: PdfColor.fromInt(0xFFF0F1FF),
-            accent: PdfColor.fromInt(0xFF18BFC0),
-            name: 'Aurora Modern'),
-      };
+      const PdfTemplatePalette(
+        primary: PdfColor.fromInt(0xFFC5D5E4),
+        secondary: PdfColor.fromInt(0xFFE5E6E8),
+        accent: PdfColor.fromInt(0xFF6B9AC4),
+        name: 'Official Blue',
+      );
+
   static pw.ImageProvider? companyLogo(AppStore store) {
     if (store.companyLogoBase64.trim().isEmpty) return null;
     try {
@@ -246,40 +240,234 @@ class ReportExportService {
     }
   }
 
+  /// إعدادات الترويسة الرسمية. تبقى قابلة للتخصيص من إعدادات التطبيق
+  /// دون المساس ببيانات التقارير أو حساباتها.
+  static String officialHeaderCountry = 'الجمهورية اليمنية';
+  static String officialHeaderMinistry = 'وزارة ... / ..............';
+  static String officialHeaderInstitution = 'المؤسسة العامة ...';
+  static String officialReferenceNumber = '........................';
+  static String officialAttachments = '........................';
+  static String officialPreparedBy = 'إعداد: ....................';
+  static String officialReviewedBy = 'المراجعة: ....................';
+  static String officialApprovedBy = 'الاعتماد والختم: ....................';
+
+  /// يدخل في مفاتيح التخزين المؤقت حتى لا يعاد استخدام PDF بإعدادات ترويسة قديمة.
+  static String get officialTemplateCacheKey => [
+        officialHeaderCountry,
+        officialHeaderMinistry,
+        officialHeaderInstitution,
+        officialReferenceNumber,
+        officialAttachments,
+        officialPreparedBy,
+        officialReviewedBy,
+        officialApprovedBy,
+      ].join('|');
+
+  static pw.Widget _officialMetadataColumn(
+    List<String> lines,
+    pw.Font bold, {
+    pw.CrossAxisAlignment alignment = pw.CrossAxisAlignment.start,
+  }) {
+    return pw.Expanded(
+      child: pw.Column(
+        crossAxisAlignment: alignment,
+        children: [
+          for (final line in lines) ...[
+            pw.Text(
+              line,
+              textAlign: alignment == pw.CrossAxisAlignment.end
+                  ? pw.TextAlign.left
+                  : pw.TextAlign.right,
+              style: pw.TextStyle(font: bold, fontSize: 9.2, color: PdfColors.black),
+            ),
+            pw.SizedBox(height: 4),
+          ],
+          pw.SizedBox(height: 2),
+          pw.Container(height: 1, color: PdfColors.black),
+        ],
+      ),
+    );
+  }
+
+  /// الترويسة الرسمية الكاملة المقتبسة بصرياً من OfficialReportTemplate في Water.
+  /// الشعار مصدره إعدادات الشركة في محاسب وسيط، وليس شعاراً حكومياً مفترضاً.
   static pw.Widget pdfHeader(
       String title, PdfTemplatePalette palette, pw.Font bold, AppStore store) {
-    final generated =
-        '${_arabicWeekday(DateTime.now())} ${DateTime.now().day.toString().padLeft(2, '0')}-${DateTime.now().month.toString().padLeft(2, '0')}-${DateTime.now().year}';
-    pw.Widget cell(String text, {bool center = false, PdfColor? color}) {
-      return pw.Container(
-        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        decoration: pw.BoxDecoration(
-          color: color ?? palette.secondary,
-          border: pw.Border.all(color: palette.primary, width: .55),
-        ),
-        child: pw.Text(text,
-            textAlign: center ? pw.TextAlign.center : pw.TextAlign.right,
-            style: pw.TextStyle(
-                font: bold,
-                fontSize: center ? 10.5 : 8.2,
-                color: center ? PdfColors.white : palette.primary)),
-      );
-    }
-
+    final generated = DateFormat('yyyy/MM/dd').format(DateTime.now());
+    final logo = companyLogo(store);
     return pw.Directionality(
       textDirection: pw.TextDirection.rtl,
-      child: pw.Table(
-        columnWidths: const {
-          0: pw.FlexColumnWidth(1.25),
-          1: pw.FlexColumnWidth(2.3),
-          2: pw.FlexColumnWidth(1.25),
-        },
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
-          pw.TableRow(children: [
-            cell('الحساب: ${store.companyName}'),
-            cell(title, center: true, color: palette.primary),
-            cell(generated),
-          ]),
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.end,
+            children: [
+              _officialMetadataColumn([
+                officialHeaderCountry,
+                officialHeaderMinistry,
+                officialHeaderInstitution,
+              ], bold),
+              pw.SizedBox(width: 8),
+              pw.Container(
+                width: 76,
+                height: 88,
+                alignment: pw.Alignment.center,
+                child: logo == null
+                    ? pw.Container(
+                        width: 54,
+                        height: 54,
+                        alignment: pw.Alignment.center,
+                        decoration: pw.BoxDecoration(
+                          shape: pw.BoxShape.circle,
+                          border: pw.Border.all(color: palette.accent, width: 1.2),
+                        ),
+                        child: pw.Text(
+                          'الشعار',
+                          textAlign: pw.TextAlign.center,
+                          style: pw.TextStyle(font: bold, fontSize: 8, color: PdfColors.grey700),
+                        ),
+                      )
+                    : pw.Image(logo, fit: pw.BoxFit.contain),
+              ),
+              pw.SizedBox(width: 8),
+              _officialMetadataColumn([
+                'التاريخ: $generated',
+                'الرقم: $officialReferenceNumber',
+                'المرفقات: $officialAttachments',
+              ], bold, alignment: pw.CrossAxisAlignment.end),
+            ],
+          ),
+          pw.SizedBox(height: 14),
+          pw.Center(
+            child: pw.Text(
+              title,
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(font: bold, fontSize: 18, color: PdfColors.black),
+            ),
+          ),
+          pw.SizedBox(height: 14),
+        ],
+      ),
+    );
+  }
+
+  /// بطاقات الملخص الرسمية: ثلاث بطاقات في كل صف، وتستند حصراً إلى بيانات التقرير.
+  static pw.Widget officialSummaryCards(
+    ReportTable report,
+    pw.Font bold,
+  ) {
+    final summary = financialSummary(report);
+    final cards = <({String title, String value, bool blue, bool large})>[
+      (title: 'عدد السجلات', value: report.rows.length.toString(), blue: true, large: false),
+      if (summary != null)
+        (title: 'إجمالي له', value: formatWholeDown(summary.to), blue: false, large: false),
+      if (summary != null)
+        (title: 'إجمالي عليه', value: formatWholeDown(summary.due), blue: true, large: false),
+      if (summary != null)
+        (title: 'صافي الرصيد', value: formatBalanceWithDirection(summary.balance), blue: false, large: true),
+    ];
+    final rows = <pw.Widget>[];
+    for (var offset = 0; offset < cards.length; offset += 3) {
+      final chunk = cards.skip(offset).take(3).toList();
+      rows.add(pw.Padding(
+        padding: const pw.EdgeInsets.only(bottom: 10),
+        child: pw.Row(children: [
+          for (var index = 0; index < 3; index++) ...[
+            if (index > 0) pw.SizedBox(width: 12),
+            pw.Expanded(
+              child: index >= chunk.length
+                  ? pw.SizedBox()
+                  : _officialStatCard(
+                      chunk[index].title,
+                      chunk[index].value,
+                      offset + index + 1,
+                      chunk[index].blue,
+                      chunk[index].large,
+                      bold,
+                    ),
+            ),
+          ],
+        ]),
+      ));
+    }
+    return pw.Column(children: rows);
+  }
+
+  static pw.Widget _officialStatCard(
+    String title,
+    String value,
+    int number,
+    bool blue,
+    bool large,
+    pw.Font bold,
+  ) {
+    final background = blue
+        ? const PdfColor.fromInt(0xFFD6E6F2)
+        : const PdfColor.fromInt(0xFFE5E6E8);
+    final border = blue
+        ? const PdfColor.fromInt(0xFF6B9AC4)
+        : const PdfColor.fromInt(0xFF8C8C8C);
+    return pw.Stack(children: [
+      pw.Container(
+        height: large ? 76.0 : 60.0,
+        margin: const pw.EdgeInsets.only(top: 5),
+        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        decoration: pw.BoxDecoration(
+          color: background,
+          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+          border: pw.Border.all(color: border, width: large ? 1.5 : .9),
+        ),
+        child: pw.Column(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text(title, textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(font: bold, fontSize: 9.2)),
+            pw.Container(
+              width: 82,
+              height: 22,
+              alignment: pw.Alignment.center,
+              decoration: pw.BoxDecoration(
+                color: const PdfColor.fromInt(0xFFF5F5F5),
+                border: pw.Border.all(color: PdfColors.grey700, width: .8),
+                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+              ),
+              child: pw.FittedBox(
+                fit: pw.BoxFit.scaleDown,
+                child: pw.Text(value, style: pw.TextStyle(font: bold, fontSize: 10)),
+              ),
+            ),
+          ],
+        ),
+      ),
+      pw.Positioned(
+        top: 0,
+        right: large ? 50 : 6,
+        child: pw.Container(
+          width: 17,
+          height: 17,
+          alignment: pw.Alignment.center,
+          decoration: pw.BoxDecoration(
+            color: background,
+            border: pw.Border.all(color: PdfColors.grey800, width: .9),
+            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
+          ),
+          child: pw.Text('$number', style: pw.TextStyle(font: bold, fontSize: 9)),
+        ),
+      ),
+    ]);
+  }
+
+  static pw.Widget officialSignatures(pw.Font bold) {
+    final style = pw.TextStyle(font: bold, fontSize: 10.5);
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(top: 28),
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Expanded(child: pw.Text(officialPreparedBy, style: style)),
+          pw.Expanded(child: pw.Text(officialReviewedBy, style: style)),
+          pw.Expanded(child: pw.Text(officialApprovedBy, style: style)),
         ],
       ),
     );
@@ -320,7 +508,7 @@ class ReportExportService {
     );
   }
 
-  static const int _generalRowsPerTable = 250;
+  static const int _generalRowsPerTable = 15;
   static const int _generalMaxPages = 4000;
 
   static pw.Widget pdfTable(ReportTable report, PdfTemplatePalette palette,
@@ -345,13 +533,13 @@ class ReportExportService {
       child: pw.TableHelper.fromTextArray(
           headers: report.headers,
           data: rows,
-          headerDecoration: pw.BoxDecoration(color: palette.primary),
-          oddRowDecoration: pw.BoxDecoration(color: palette.secondary),
+          headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFC5D5E4)),
+          oddRowDecoration: const pw.BoxDecoration(color: PdfColors.white),
           rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
           columnWidths: columnWidths,
           defaultColumnWidth: const pw.FlexColumnWidth(1),
           headerStyle: pw.TextStyle(
-              font: bold, fontSize: headerSize, color: PdfColors.white),
+              font: bold, fontSize: headerSize, color: PdfColors.black),
           cellStyle: pw.TextStyle(
               font: regular, fontSize: bodySize, color: PdfColors.black),
           cellAlignment: pw.Alignment.centerRight,
@@ -361,9 +549,9 @@ class ReportExportService {
           cellBuilder: (index, data, rowNum) => _directionalCell(
               data.toString(), rowNum == 0 ? bold : regular,
               fontSize: rowNum == 0 ? headerSize : bodySize,
-              color: rowNum == 0 ? PdfColors.white : PdfColors.black),
+              color: PdfColors.black),
           border: pw.TableBorder.all(
-              color: palette.primary, width: isAccountingBook ? .65 : .45)),
+              color: PdfColors.black, width: .8)),
     );
   }
 
@@ -452,13 +640,16 @@ class ReportExportService {
   static Iterable<pw.Widget> reportSectionWidgets(ReportTable report,
       PdfTemplatePalette palette, pw.Font regular, pw.Font bold) {
     final widgets = <pw.Widget>[
-      ...chunkedPdfTables(report, palette, regular, bold)
+      officialSummaryCards(report, bold),
+      pw.SizedBox(height: 8),
+      ...chunkedPdfTables(report, palette, regular, bold),
     ];
     final summary = financialSummary(report);
     if (summary != null && !_hasExplicitPartySummary(report)) {
       widgets.add(pw.SizedBox(height: 5));
       widgets.add(financialSummaryTable(summary, palette, regular, bold));
     }
+    widgets.add(officialSignatures(bold));
     return widgets;
   }
 
@@ -860,7 +1051,11 @@ class ReportExportService {
       ['المصروفات', formatWholeDown(expenses)],
       [
         'صافي دخل المصلح بعد الضرائب',
-        formatWholeDown((periodBrokerIncome - expenses - totalTaxes))
+        formatWholeDown(calculateBrokerNetIncome(
+            commissionIncome: periodBrokerIncome,
+            operatingTaxes: manualTaxes,
+            expenses: expenses,
+          ))
       ]
     ];
     final taxRows = <List<String>>[
@@ -914,7 +1109,186 @@ class ReportExportService {
       4: formatWholeDown(
           cashRows.fold(0.0, (sum, row) => sum + double.parse(row[4])))
     });
+    // التقارير التفصيلية والحسابية جزء من عقد التصدير العام، وتُبنى من
+    // بيانات العرض المفلترة دون إنشاء قيود أو تعديل أي سجل محاسبي.
+    final detailedSales = [...filteredSales]
+      ..sort((a, b) {
+        final byDate = b.createdAt.compareTo(a.createdAt);
+        return byDate != 0 ? byDate : a.id.compareTo(b.id);
+      });
+    final detailedSalesRows = detailedSales
+        .map((sale) => [
+              sale.id,
+              _date.format(sale.createdAt),
+              parties[sale.sellerId] ?? sale.sellerId,
+              parties[sale.customerId] ?? sale.customerId,
+              sale.productType,
+              displayProductSubtype(sale.productSubtype),
+              formatWholeDown(sale.quantity),
+              formatWholeDown(sale.unitPrice),
+              formatWholeDown(sale.gross),
+              formatWholeDown(sale.fees),
+              formatWholeDown(sale.customerFee),
+              formatWholeDown(sale.taxes),
+              formatWholeDown(sale.net),
+              formatWholeDown(sale.buyerTotal),
+              formatWholeDown(sale.paid),
+              formatWholeDown(sale.remaining),
+            ])
+        .toList();
+    double salesColumnTotal(double Function(SaleRecord) value) =>
+        detailedSales.fold<double>(0, (sum, sale) => sum + value(sale));
+    final detailedSalesTotal = totalRow(16, {
+      0: 'الإجمالي الكلي',
+      6: formatWholeDown(salesColumnTotal((sale) => sale.quantity)),
+      8: formatWholeDown(salesColumnTotal((sale) => sale.gross)),
+      9: formatWholeDown(salesColumnTotal((sale) => sale.fees)),
+      10: formatWholeDown(salesColumnTotal((sale) => sale.customerFee)),
+      11: formatWholeDown(salesColumnTotal((sale) => sale.taxes)),
+      12: formatWholeDown(salesColumnTotal((sale) => sale.net)),
+      13: formatWholeDown(salesColumnTotal((sale) => sale.buyerTotal)),
+      14: formatWholeDown(salesColumnTotal((sale) => sale.paid)),
+      15: formatWholeDown(salesColumnTotal((sale) => sale.remaining)),
+    });
+
+    // عند وجود قيود أستاذ للطرف نعتمدها، بما فيها الأرصدة الافتتاحية.
+    // إذا لم توجد قيود، نستخدم السجلات التشغيلية القديمة بنفس اتجاهات
+    // PartyAccountSummary المعتمدة في حسابات التطبيق.
+    final reportLedgerEntries = ledgerEntries ?? LedgerStore.instance.entries;
+    PartyAccountSummary reportPartySummary(Party party) {
+      final accountIds = <String>{
+        party.id,
+        if (party.linkedAccountId.isNotEmpty) party.linkedAccountId,
+      };
+      for (final alias in LedgerStore.instance.accountAliases.entries) {
+        if (alias.value == party.id) accountIds.add(alias.key);
+        if (alias.key == party.id) accountIds.add(alias.value);
+      }
+      final partyEntries = reportLedgerEntries
+          .where((entry) =>
+              accountIds.contains(entry.accountId) &&
+              filter.includes(entry.createdAt))
+          .toList();
+      if (partyEntries.isNotEmpty) {
+        return PartyAccountSummary(
+          owedToParty: partyEntries.fold<double>(
+              0, (sum, entry) => sum + entry.credit),
+          owedByParty: partyEntries.fold<double>(
+              0, (sum, entry) => sum + entry.debit),
+        );
+      }
+
+      if (party.isSeller) {
+        final sold = filteredSales
+            .where((sale) => sale.sellerId == party.id)
+            .fold<double>(0, (sum, sale) => sum + sale.net);
+        final settled = filteredSettlements
+            .where((settlement) => settlement.sellerId == party.id)
+            .fold<double>(0, (sum, settlement) => sum + settlement.amount);
+        return PartyAccountSummary(
+            owedToParty: sold, owedByParty: settled);
+      }
+
+      final partySales = filteredSales
+          .where((sale) => sale.customerId == party.id)
+          .toList();
+      final saleIds = partySales.map((sale) => sale.id).toSet();
+      final paidByPayments = store.payments
+          .where((payment) =>
+              saleIds.contains(payment.saleId) &&
+              filter.includes(payment.createdAt))
+          .fold<double>(0, (sum, payment) => sum + payment.amount);
+      final paidByCash = store.cashMovements
+          .where((movement) =>
+              movement.partyId == party.id &&
+              movement.type == 'قبض' &&
+              filter.includes(movement.createdAt))
+          .fold<double>(0, (sum, movement) => sum + movement.amount);
+      return PartyAccountSummary(
+        owedToParty: paidByPayments + paidByCash,
+        owedByParty:
+            partySales.fold<double>(0, (sum, sale) => sum + sale.buyerTotal),
+      );
+    }
+
+    ReportTable partyBalancesReport({required bool seller}) {
+      final roleParties = store.parties.where((party) {
+        final matchesRole = seller ? party.isSeller : party.isCustomer;
+        return matchesRole &&
+            (filter.partyId == null || filter.partyId == party.id) &&
+            filter.textMatches([party.id, party.name]);
+      }).toList()
+        ..sort((a, b) => a.name.compareTo(b.name));
+      var owedToTotal = 0.0;
+      var owedByTotal = 0.0;
+      final rows = <List<String>>[];
+      for (final party in roleParties) {
+        final summary = reportPartySummary(party);
+        owedToTotal += summary.owedToParty;
+        owedByTotal += summary.owedByParty;
+        final balance = seller
+            ? summary.owedToParty - summary.owedByParty
+            : summary.owedByParty - summary.owedToParty;
+        rows.add([
+          party.name,
+          formatWholeDown(seller ? summary.owedToParty : summary.owedByParty),
+          formatWholeDown(seller ? summary.owedByParty : summary.owedToParty),
+          formatWholeDown(balance),
+        ]);
+      }
+      final balance = seller
+          ? owedToTotal - owedByTotal
+          : owedByTotal - owedToTotal;
+      return ReportTable(
+        title: seller
+            ? 'تقرير حسابات ${store.term('seller')}ين'
+            : 'تقرير حسابات ${store.term('customerPlural')}',
+        headers: [
+          seller ? 'الرعوي' : 'العميل',
+          seller ? 'له' : 'عليه',
+          seller ? 'عليه' : 'له',
+          'الرصيد',
+        ],
+        rows: rows,
+        totals: [
+          [
+            'الإجمالي الكلي',
+            formatWholeDown(seller ? owedToTotal : owedByTotal),
+            formatWholeDown(seller ? owedByTotal : owedToTotal),
+            formatBalanceWithDirection(
+               balance,
+               positiveLabel: seller ? 'له' : 'عليه',
+               negativeLabel: seller ? 'عليه' : 'له'),
+          ],
+        ],
+      );
+    }
+
     final reports = [
+      ReportTable(
+          title: 'تقرير المبيعات التفصيلي',
+          headers: const [
+            'المرجع',
+            'التاريخ',
+            'الرعوي',
+            'العميل',
+            'النوع',
+            'التقسيم',
+            'الكمية',
+            'سعر الوحدة',
+            'إجمالي البيع',
+            'عمولة الرعوي',
+            'عمولة العميل',
+            'الضريبة',
+            'صافي الرعوي',
+            'إجمالي العميل',
+            'المدفوع',
+            'المتبقي',
+          ],
+          rows: detailedSalesRows,
+          totals: [detailedSalesTotal]),
+      partyBalancesReport(seller: true),
+      partyBalancesReport(seller: false),
       ReportTable(
           title: 'تقرير المسلّمات',
           totals: [settlementsTotal],
@@ -1070,37 +1444,35 @@ class ReportExportService {
     final latin = resources.latin;
     final document = pw.Document();
     final reportsForPdf = safeForUi ? _safeGeneralReports(reports) : reports;
+    final palette = ReportExportService.palette(store);
     document.addPage(pw.MultiPage(
-        maxPages: _generalMaxPages,
-        pageFormat: PdfPageFormat.a4.landscape,
-        theme: pw.ThemeData.withFont(
-            base: regular, bold: bold, fontFallback: [latin]),
-        build: (_) => [
-              pw.Directionality(
-                  textDirection: pw.TextDirection.rtl,
-                  child: pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                      children: [
-                        ReportExportService.pdfHeader('تقرير Market Accounting',
-                            ReportExportService.palette(store), bold, store),
-                        pw.SizedBox(height: 12),
-                        ...reportsForPdf.map((report) => pw.Column(
-                                crossAxisAlignment:
-                                    pw.CrossAxisAlignment.stretch,
-                                children: [
-                                  pw.Text(report.title,
-                                      style: pw.TextStyle(
-                                          font: bold, fontSize: 12)),
-                                  pw.SizedBox(height: 4),
-                                  ...ReportExportService.reportSectionWidgets(
-                                      report,
-                                      ReportExportService.palette(store),
-                                      regular,
-                                      bold),
-                                  pw.SizedBox(height: 14),
-                                ])),
-                      ])),
-            ]));
+      maxPages: _generalMaxPages,
+      pageFormat: PdfPageFormat.a4.landscape,
+      theme: pw.ThemeData.withFont(
+          base: regular, bold: bold, fontFallback: [latin]),
+      // Keep each section as a direct MultiPage child. A single wrapping
+      // Column makes the whole report unbreakable and triggers
+      // TooManyPagesException when the report spans multiple pages.
+      build: (_) => [
+        pw.Directionality(
+          textDirection: pw.TextDirection.rtl,
+          child: ReportExportService.pdfHeader(
+              'التقرير العام', palette, bold, store),
+        ),
+        pw.SizedBox(height: 12),
+        for (final report in reportsForPdf) ...[
+          pw.Directionality(
+            textDirection: pw.TextDirection.rtl,
+            child: pw.Text(report.title,
+                style: pw.TextStyle(font: bold, fontSize: 12)),
+          ),
+          pw.SizedBox(height: 4),
+          ...ReportExportService.reportSectionWidgets(
+              report, palette, regular, bold),
+          pw.SizedBox(height: 14),
+        ],
+      ],
+    ));
     return document.save();
   }
 
@@ -1123,34 +1495,6 @@ class ReportExportService {
           AppStore store, ReportFilter filter) =>
       unifiedFinancialReportPdf(store, filter, title: 'تقرير الصناديق');
 
-  static pw.Widget _reportMetric(
-      String label, String value, pw.Font regular, pw.Font bold, PdfColor color,
-      {required PdfTemplatePalette palette}) {
-    return pw.Expanded(
-      child: pw.Container(
-        margin: const pw.EdgeInsets.symmetric(horizontal: 3),
-        padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-        decoration: pw.BoxDecoration(
-          color: palette.secondary,
-          border: pw.Border.all(color: color, width: .6),
-          borderRadius: pw.BorderRadius.circular(3),
-        ),
-        child: pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
-            pw.Text(label,
-                textAlign: pw.TextAlign.center,
-                style: pw.TextStyle(font: regular, fontSize: 7)),
-            pw.SizedBox(height: 2),
-            pw.Text(value,
-                textAlign: pw.TextAlign.center,
-                style: pw.TextStyle(font: bold, fontSize: 10, color: color)),
-          ],
-        ),
-      ),
-    );
-  }
-
   static Future<Uint8List> unifiedFinancialReportPdf(
       AppStore store, ReportFilter filter,
       {required String title}) async {
@@ -1168,14 +1512,6 @@ class ReportExportService {
     final rows = report.rows.where((row) => row.isNotEmpty).toList();
     final totalRows = report.totals.where((row) => row.isNotEmpty).toList();
     final data = [...rows, ...totalRows];
-    final numericTotals = <String>[];
-    if (totalRows.isNotEmpty) {
-      for (var i = 0; i < totalRows.first.length; i++) {
-        final value = double.tryParse(totalRows.first[i]);
-        if (value != null) numericTotals.add(formatWholeDown(value));
-      }
-    }
-    final unifiedSummary = financialSummary(report);
     final document = pw.Document(
       compress: true,
       title: title,
@@ -1219,59 +1555,25 @@ class ReportExportService {
           ),
         ),
         pw.SizedBox(height: 10),
-        pw.Row(children: [
-          _reportMetric(
-              'السجلات', rows.length.toString(), regular, bold, palette.primary,
-              palette: palette),
-          _reportMetric(
-              'الإجماليات الرقمية',
-              numericTotals.isEmpty ? '0' : numericTotals.last,
-              regular,
-              bold,
-              palette.accent,
-              palette: palette),
-          _reportMetric('الأعمدة', report.headers.length.toString(), regular,
-              bold, palette.primary,
-              palette: palette),
-        ]),
-        pw.SizedBox(height: 12),
-        if (unifiedSummary != null) ...[
-          financialSummaryTable(unifiedSummary,
-              ReportExportService.palette(store), regular, bold),
-          pw.SizedBox(height: 10),
-        ],
         if (data.isEmpty)
           pw.Container(
-              padding: const pw.EdgeInsets.all(20),
-              decoration: pw.BoxDecoration(
-                  color: palette.secondary,
-                  border: pw.Border.all(color: palette.primary, width: .55)),
-              child: pw.Text('لا توجد بيانات مطابقة للفترة أو الفلاتر الحالية',
-                  textAlign: pw.TextAlign.center,
-                  style: pw.TextStyle(
-                      font: bold, fontSize: 10, color: palette.primary)))
-        else
-          pw.Directionality(
-            textDirection: pw.TextDirection.rtl,
-            child: pw.TableHelper.fromTextArray(
-              headers: report.headers,
-              data: data,
-              border: pw.TableBorder.all(color: palette.primary, width: .45),
-              headerDecoration: pw.BoxDecoration(color: palette.primary),
-              oddRowDecoration: pw.BoxDecoration(color: palette.secondary),
-              rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
-              headerStyle: pw.TextStyle(
-                  font: bold, fontSize: 8.1, color: PdfColors.white),
-              cellStyle: pw.TextStyle(font: regular, fontSize: 7.4),
-              cellAlignment: pw.Alignment.centerRight,
-              cellPadding:
-                  const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 5.5),
-              cellBuilder: (index, data, rowNum) => _directionalCell(
-                  data.toString(), rowNum == 0 ? bold : regular,
-                  fontSize: rowNum == 0 ? 8.1 : 7.4,
-                  color: rowNum == 0 ? PdfColors.white : PdfColors.black),
+            padding: const pw.EdgeInsets.all(20),
+            decoration: pw.BoxDecoration(
+              color: palette.secondary,
+              border: pw.Border.all(color: PdfColors.black, width: .8),
             ),
-          ),
+            child: pw.Text(
+              'لا توجد بيانات مطابقة للفترة أو الفلاتر الحالية',
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(font: bold, fontSize: 10),
+            ),
+          )
+        else ...ReportExportService.reportSectionWidgets(
+          report,
+          palette,
+          regular,
+          bold,
+        ),
       ],
     ));
     return document.save();
@@ -1296,7 +1598,7 @@ class ReportExportService {
     final file = File('${directory.path}/market_accounting_report.xlsx');
     await file.writeAsBytes(await excel(store, filter), flush: true);
     await Share.shareXFiles([XFile(file.path)],
-        text: 'تقرير Market Accounting بصيغة Excel');
+        text: 'تقرير محاسب وسيط بصيغة Excel');
   }
 
   static Future<Uint8List> singlePdf(ReportTable report,
@@ -2091,10 +2393,10 @@ String _saleReportDescription(AppStore store, SaleRecord sale,
 }
 
 class PartyStatementExportService {
-  static const PdfColor _referenceRed = PdfColor(0.82, 0.04, 0.04);
-  static const PdfColor _referenceBlue = PdfColor(0.02, 0.08, 0.52);
-  static const PdfColor _referenceGrey = PdfColor(0.85, 0.86, 0.89);
-  static const PdfColor _referenceBorder = PdfColor(0.05, 0.05, 0.05);
+  static const PdfColor _referenceRed = PdfColor.fromInt(0xFF315B7D);
+  static const PdfColor _referenceBlue = PdfColor.fromInt(0xFF315B7D);
+  static const PdfColor _referenceGrey = PdfColor.fromInt(0xFFEAF0F5);
+  static const PdfColor _referenceBorder = PdfColor.fromInt(0xFF6B9AC4);
   static const double _referenceBorderWidth = 0.65;
   static const double _referenceCardGap = 12;
 
@@ -2643,6 +2945,9 @@ class PartyStatementExportService {
         theme: pw.ThemeData.withFont(
             base: regular, bold: bold, fontFallback: [latin]),
         build: (_) => [
+              ReportExportService.pdfHeader(
+                  'كشوف حسابات الأطراف', ReportExportService.palette(store), bold, store),
+              pw.SizedBox(height: 10),
               for (final id in ids) ...[
                 buildCard(id),
                 pw.SizedBox(height: _referenceCardGap),
@@ -2704,6 +3009,9 @@ class PartyStatementExportService {
         build: (_) {
           if (entries.isEmpty) {
             return [
+              ReportExportService.pdfHeader(
+                  'بطاقات المبيعات اليومية', ReportExportService.palette(store), bold, store),
+              pw.SizedBox(height: 10),
               pw.Directionality(
                 textDirection: pw.TextDirection.rtl,
                 child: pw.Container(
@@ -2728,7 +3036,11 @@ class PartyStatementExportService {
               ),
             ];
           }
-          return entries.map((entry) {
+          return [
+            ReportExportService.pdfHeader(
+                'بطاقات المبيعات اليومية', ReportExportService.palette(store), bold, store),
+            pw.SizedBox(height: 10),
+            ...entries.map((entry) {
             final parts = entry.key.split('|');
             final accountId = parts.first;
             final day = DateTime.parse(parts.last);
@@ -2758,7 +3070,8 @@ class PartyStatementExportService {
                     : 'عليكم لحساب $otherName',
               ),
             );
-          }).toList();
+          }),
+          ];
         },
       ),
     );
@@ -3020,6 +3333,9 @@ class PartyStatementExportService {
       theme: pw.ThemeData.withFont(
           base: regular, bold: bold, fontFallback: [latin]),
       build: (_) => [
+        ReportExportService.pdfHeader(
+            'فاتورة البيع', ReportExportService.palette(store), bold, store),
+        pw.SizedBox(height: 10),
         _referenceInvoiceCard(
           store: store,
           sales: [sale],
@@ -3131,6 +3447,9 @@ class PartyStatementExportService {
         build: (_) {
           if (days.isEmpty) {
             return [
+              ReportExportService.pdfHeader(
+                  'كشف الحساب اليومي', ReportExportService.palette(store), bold, store),
+              pw.SizedBox(height: 10),
               pw.Directionality(
                 textDirection: pw.TextDirection.rtl,
                 child: pw.Container(
@@ -3156,7 +3475,11 @@ class PartyStatementExportService {
             ];
           }
 
-          return days.map((day) {
+          return [
+            ReportExportService.pdfHeader(
+                'كشف الحساب اليومي', ReportExportService.palette(store), bold, store),
+            pw.SizedBox(height: 10),
+            ...days.map((day) {
             final dayStart = DateTime(day.year, day.month, day.day);
             final dayEnd = dayStart.add(const Duration(days: 1));
             final sales = store.sales
@@ -3206,7 +3529,8 @@ class PartyStatementExportService {
                 compactNotes: true,
               ),
             );
-          }).toList();
+          }),
+          ];
         },
       ),
     );

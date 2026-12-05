@@ -1073,6 +1073,8 @@ class AppStore extends ChangeNotifier {
         !accountExists(type: 'account', id: toPartyId))
       throw const FormatException(
           'الحساب المصدر أو الوجهة غير موجود أو غير نشط');
+    final movementBefore = movements.length;
+    final ledgerBefore = LedgerStore.instance.entries.length;
     movements.add(AccountMovement(
         id: _id('MOV'),
         fromPartyId: fromPartyId,
@@ -1097,7 +1099,11 @@ class AppStore extends ChangeNotifier {
               description: 'استلام من $fromPartyId',
               debit: amount)
         ]);
-    await _commit();
+    await _commitIncremental(
+      newMovements: movements.skip(movementBefore),
+      newLedgerEntries: LedgerStore.instance.entries.skip(ledgerBefore),
+      notifyPayments: true,
+    );
   }
 
   Future<void> addPaymentTransfer(
@@ -1985,6 +1991,8 @@ class AppStore extends ChangeNotifier {
         cashBoxId: cashBoxId,
         purchaseOffset: purchaseOffset,
         paidAmount: actualPaid);
+    final cashBefore = cashMovements.length;
+    final ledgerBefore = LedgerStore.instance.entries.length;
     dailyTaxes.add(tax);
     final lines = <LedgerLine>[
       LedgerLine(
@@ -2021,7 +2029,11 @@ class AppStore extends ChangeNotifier {
           kind: 'ضريبة');
     await LedgerStore.instance.recordJournal(
         persist: false, notify: false, reference: tax.id, lines: lines);
-    await _commit();
+    await _commitIncremental(
+      newDailyTaxes: [tax],
+      newCashMovements: cashMovements.skip(cashBefore),
+      newLedgerEntries: LedgerStore.instance.entries.skip(ledgerBefore),
+    );
   }
 
   Future<void> addPayment(
@@ -2041,6 +2053,9 @@ class AppStore extends ChangeNotifier {
     if (selectedCashBox.isEmpty ||
         !cashBoxes.any((box) => box.id == selectedCashBox))
       throw const FormatException('لا يوجد صندوق نقدي صالح للدفعة');
+    final paymentBefore = payments.length;
+    final cashBefore = cashMovements.length;
+    final ledgerBefore = LedgerStore.instance.entries.length;
     sale.paid += amount;
     payments.add(PaymentRecord(
         id: _id('PAY'),
@@ -2055,7 +2070,14 @@ class AppStore extends ChangeNotifier {
         description: 'قبض دفعة إضافية $saleId',
         commit: false);
     // receiveFromParty يسجل قيد العميل، لذلك لا نكرر قيد Ledger هنا.
-    await _commit();
+    await _commitIncremental(
+      newSales: [sale],
+      newPayments: payments.skip(paymentBefore),
+      newCashMovements: cashMovements.skip(cashBefore),
+      newLedgerEntries: LedgerStore.instance.entries.skip(ledgerBefore),
+      notifySales: true,
+      notifyPayments: true,
+    );
   }
 
   Future<void> returnSale(
@@ -2375,7 +2397,11 @@ class AppStore extends ChangeNotifier {
     DatabaseExecutor tx, {
     required List<SaleRecord> salesRows,
     required List<PaymentRecord> paymentRows,
+    required List<AccountMovement> movementRows,
+    required List<CashMovement> cashRows,
+    required List<SellerSettlement> settlementRows,
     required List<LedgerEntry> ledgerRows,
+    required List<DailyTaxRecord> dailyTaxRows,
   }) async {
     final tenantRows = await tx.query(
       'tenant_profile',
@@ -2405,48 +2431,46 @@ class AppStore extends ChangeNotifier {
           conflictAlgorithm: ConflictAlgorithm.replace);
     }
     final outbox = SyncOutboxRepository(SqliteStore.instance);
+    Future<void> enqueueEntity(String collection, String id,
+        Map<String, dynamic> payload) =>
+        outbox.enqueue(
+          id: '$collection:$id',
+          tenantId: tenantId,
+          entityType: collection,
+          entityId: id,
+          operation: 'upsert',
+          payload: payload,
+          schemaVersion: 1,
+          deviceId: deviceId,
+          executor: tx,
+        );
     for (final sale in salesRows) {
-      await outbox.enqueue(
-        id: 'sale:${sale.id}',
-        tenantId: tenantId,
-        entityType: 'sales',
-        entityId: sale.id,
-        operation: 'upsert',
-        payload: sale.toJson(),
-        schemaVersion: 1,
-        deviceId: deviceId,
-        executor: tx,
-      );
+      await enqueueEntity('sales', sale.id, sale.toJson());
     }
     for (final payment in paymentRows) {
-      await outbox.enqueue(
-        id: 'payment:${payment.id}',
-        tenantId: tenantId,
-        entityType: 'payments',
-        entityId: payment.id,
-        operation: 'upsert',
-        payload: payment.toJson(),
-        schemaVersion: 1,
-        deviceId: deviceId,
-        executor: tx,
-      );
+      await enqueueEntity('payments', payment.id, payment.toJson());
+    }
+    for (final movement in movementRows) {
+      await enqueueEntity('account_movements', movement.id, movement.toJson());
+    }
+    for (final movement in cashRows) {
+      await enqueueEntity('cash_movements', movement.id, movement.toJson());
+    }
+    for (final settlement in settlementRows) {
+      await enqueueEntity('seller_settlements', settlement.id, settlement.toJson());
+    }
+    for (final tax in dailyTaxRows) {
+      await enqueueEntity('daily_taxes', tax.id, tax.toJson());
     }
     for (final entry in ledgerRows) {
-      await outbox.enqueue(
-        id: 'ledger:${entry.id}',
-        tenantId: tenantId,
-        entityType: 'ledger_entries',
-        entityId: entry.id,
-        operation: 'append',
-        payload: entry.toJson(),
-        schemaVersion: 1,
-        deviceId: deviceId,
-        executor: tx,
-      );
+      await enqueueEntity('ledger_entries', entry.id, entry.toJson());
     }
   }
 
-  Future<void> _enqueueFullSyncSnapshot(DatabaseExecutor tx) async {
+  Future<void> _enqueueFullSyncSnapshot(
+    DatabaseExecutor tx, {
+    Map<String, Set<String>>? onlyEntityKeys,
+  }) async {
     final tenantRows = await tx.query('tenant_profile',
         columns: ['tenant_id'], where: 'id = 1', limit: 1);
     if (tenantRows.isEmpty) return;
@@ -2467,19 +2491,25 @@ class AppStore extends ChangeNotifier {
     }
     final outbox = SyncOutboxRepository(SqliteStore.instance);
     Future<void> enqueue(
-            String collection, String id, Map<String, dynamic> payload) =>
-        outbox.enqueue(
-          id: '$collection:$id',
-          tenantId: tenantId,
-          entityType: collection,
-          entityId: id,
-          operation: 'upsert',
-          payload: payload,
-          schemaVersion: 1,
-          deviceId: deviceId,
-          executor: tx,
-        );
-    for (final deletion in _pendingSyncDeletes) {
+            String collection, String id, Map<String, dynamic> payload) async {
+      if (onlyEntityKeys != null &&
+          !(onlyEntityKeys[collection]?.contains(id) ?? false)) {
+        return;
+      }
+      await outbox.enqueue(
+        id: '$collection:$id',
+        tenantId: tenantId,
+        entityType: collection,
+        entityId: id,
+        operation: 'upsert',
+        payload: payload,
+        schemaVersion: 1,
+        deviceId: deviceId,
+        executor: tx,
+        forcePending: onlyEntityKeys != null,
+      );
+    }
+    if (onlyEntityKeys == null) for (final deletion in _pendingSyncDeletes) {
       await outbox.enqueue(
         id: 'delete:${deletion['collection']}:${deletion['id']}',
         tenantId: tenantId,
@@ -2641,8 +2671,10 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  Future<void> enqueueFullSyncSnapshotForRuntime(DatabaseExecutor tx) =>
-      _enqueueFullSyncSnapshot(tx);
+  Future<void> enqueueFullSyncSnapshotForRuntime(
+    DatabaseExecutor tx, {
+    Map<String, Set<String>>? onlyEntityKeys,
+  }) => _enqueueFullSyncSnapshot(tx, onlyEntityKeys: onlyEntityKeys);
 
   Future<void> _commitIncremental({
     Iterable<SaleRecord> newSales = const [],
@@ -2651,6 +2683,7 @@ class AppStore extends ChangeNotifier {
     Iterable<CashMovement> newCashMovements = const [],
     Iterable<SellerSettlement> newSettlements = const [],
     Iterable<LedgerEntry> newLedgerEntries = const [],
+    Iterable<DailyTaxRecord> newDailyTaxes = const [],
     bool notifySales = false,
     bool notifyPayments = false,
   }) async {
@@ -2660,12 +2693,14 @@ class AppStore extends ChangeNotifier {
     final cashRows = newCashMovements.toList();
     final settlementRows = newSettlements.toList();
     final ledgerRows = newLedgerEntries.toList();
+    final dailyTaxRows = newDailyTaxes.toList();
     if (salesRows.isEmpty &&
         paymentRows.isEmpty &&
         movementRows.isEmpty &&
         cashRows.isEmpty &&
         settlementRows.isEmpty &&
-        ledgerRows.isEmpty) {
+        ledgerRows.isEmpty &&
+        dailyTaxRows.isEmpty) {
       return;
     }
     await SqliteStore.instance.runTransaction((tx) async {
@@ -2691,6 +2726,20 @@ class AppStore extends ChangeNotifier {
               'returned_quantity': sale.returnedQuantity,
               'voided': sale.voided ? 1 : 0,
               'created_at': sale.createdAt.toIso8601String(),
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      for (final tax in dailyTaxRows) {
+        await tx.insert(
+            'daily_taxes',
+            {
+              'id': tax.id,
+              'amount': tax.amount,
+              'description': tax.description,
+              'cash_box_id': tax.cashBoxId,
+              'purchase_offset': tax.purchaseOffset,
+              'paid_amount': tax.paidAmount,
+              'created_at': tax.createdAt.toIso8601String(),
             },
             conflictAlgorithm: ConflictAlgorithm.abort);
       }
@@ -2771,14 +2820,20 @@ class AppStore extends ChangeNotifier {
         tx,
         salesRows: salesRows,
         paymentRows: paymentRows,
+        movementRows: movementRows,
+        cashRows: cashRows,
+        settlementRows: settlementRows,
         ledgerRows: ledgerRows,
+        dailyTaxRows: dailyTaxRows,
       );
     });
     // الحفظ المرحلي يكتب الجداول التشغيلية أولًا للأداء، لكن يجب تحديث
     // مستندات التوافق والدفتر أيضًا حتى تبقى البيانات بعد إعادة تشغيل التطبيق.
     await _save();
     await LedgerStore.instance.persist();
-    await SyncHooks.notifyCommit();
+    // _enqueueSyncEvents already queued only changed entities in the transaction.
+    // Do not rebuild and enqueue the entire tenant snapshot after this commit.
+    await SyncHooks.notifyOutboxChanged();
     ReportCacheRevision.invalidate();
     if (notifySales) SalesUpdateHub.instance.emit();
     if (notifyPayments) PaymentUpdateHub.instance.emit();

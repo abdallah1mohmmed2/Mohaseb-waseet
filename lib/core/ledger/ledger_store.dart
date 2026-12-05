@@ -97,7 +97,11 @@ class LedgerStore extends ChangeNotifier {
       final openingRows = await db.query('opening_balances',
           orderBy: 'fiscal_year ASC, id ASC');
       for (final row in openingRows) {
-        final accountId = '${row['account_id'] ?? ''}';
+        final storedAccountId = '${row['account_id'] ?? ''}'.trim();
+        // عند ترحيل رصيد طرف قد يكون account_id فارغاً ويُحفظ المعرف في party_id.
+        final accountId = storedAccountId.isNotEmpty
+            ? storedAccountId
+            : '${row['party_id'] ?? ''}'.trim();
         if (accountId.isEmpty) continue;
         final year =
             (row['fiscal_year'] as num?)?.toInt() ?? DateTime.now().year;
