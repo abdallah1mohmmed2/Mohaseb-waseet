@@ -24,6 +24,7 @@ class SyncCoordinator {
   bool _disposed = false;
   bool? _wasOnline;
   Future<SyncRunResult>? _inFlight;
+  Future<void>? _reconnectInFlight;
 
   void start() {
     if (_started || _disposed) return;
@@ -46,7 +47,17 @@ class SyncCoordinator {
     });
   }
 
-  Future<void> _runAfterReconnect() async {
+  Future<void> _runAfterReconnect() {
+    final active = _reconnectInFlight;
+    if (active != null) return active;
+    final operation = _performReconnect();
+    _reconnectInFlight = operation;
+    return operation.whenComplete(() {
+      if (identical(_reconnectInFlight, operation)) _reconnectInFlight = null;
+    });
+  }
+
+  Future<void> _performReconnect() async {
     try {
       await onReconnect?.call();
     } catch (error) {
