@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'sync_engine.dart';
@@ -35,12 +37,20 @@ class FirestoreSyncTransport implements SyncTransport {
           message:'لا توجد نسخة مرجعية آمنة لهذا السجل؛ تم منع الرفع لحماية البيانات.',retryable:false);
         final payload=Map<String,dynamic>.from((item.toJson()['payload'] as Map?)?.cast<String,dynamic>()??<String,dynamic>{});
         if(item.operation=='delete') payload['deleted']=true;
-        payload['_sync']={'operationId':item.id,'operation':item.operation,'schemaVersion':item.schemaVersion,
-          'deviceId':item.deviceId,'submittedBy':user.uid,'createdAt':item.createdAt.toUtc().toIso8601String()};
+        final payloadHash = sha256.convert(utf8.encode(item.payloadJson)).toString();
+        payload['_sync']={'operationId':item.id,'operation':item.operation,'payloadHash':payloadHash,
+          'schemaVersion':item.schemaVersion,'deviceId':item.deviceId,'submittedBy':user.uid,
+          'createdAt':item.createdAt.toUtc().toIso8601String()};
         await firestore.runTransaction((transaction) async {
           final current=await transaction.get(ref);
           final data=current.data();
-          if(current.exists && data?['_sync'] is Map && (data!['_sync'] as Map)['operationId']==item.id) {
+          final syncMarker = data?['_sync'];
+          final payloadHash = sha256.convert(utf8.encode(item.payloadJson)).toString();
+          if (current.exists &&
+              syncMarker is Map &&
+              syncMarker['operationId'] == item.id &&
+              syncMarker['operation'] == item.operation &&
+              syncMarker['payloadHash'] == payloadHash) {
             alreadyApplied = true;
             return;
           }
