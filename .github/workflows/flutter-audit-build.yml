@@ -86,11 +86,11 @@ jobs:
         run: flutter pub get
       - name: Run synchronization safety tests (VM only)
         run: |
-          flutter test --no-pub --reporter expanded \\
-            test/firestore_sync_transport_test.dart \\
-            test/sync_outbox_dedupe_test.dart \\
-            test/sync_startup_snapshot_diff_test.dart \\
-            test/sync_hooks_test.dart \\
+          flutter test --no-pub --reporter expanded \
+            test/firestore_sync_transport_test.dart \
+            test/sync_outbox_dedupe_test.dart \
+            test/sync_startup_snapshot_diff_test.dart \
+            test/sync_hooks_test.dart \
             test/safe_tenant_merge_test.dart
 
   native_firestore_integration:
@@ -155,4 +155,4 @@ jobs:
           emulator-options: -memory 2048 -cores 2 -no-snapshot -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -camera-back none
           disable-animations: true
           script: >-
-            npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "echo Auth emulator HTTP response: && curl --retry 10 --retry-delay 1 --retry-connrefused --silent --show-error --output /dev/null --write-out 'HTTP %{http_code}\\n' http://127.0.0.1:9099/ && echo Firestore emulator HTTP response: && curl --retry 10 --retry-delay 1 --retry-connrefused --silent --show-error --output /dev/null --write-out 'HTTP %{http_code}\\n' http://127.0.0.1:8080/ && flutter drive --driver=test_driver/integration_test.dart --target=integration_test/firestore_sync_transport_emulator_test.dart --device-id=emulator-5554"
+            npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "echo Auth emulator HTTP response: && curl --retry 10 --retry-delay 1 --retry-connrefused --silent --show-error --output /dev/null --write-out 'HTTP %{http_code}\n' http://127.0.0.1:9099/ && echo Firestore emulator HTTP response: && curl --retry 10 --retry-delay 1 --retry-connrefused --silent --show-error --output /dev/null --write-out 'HTTP %{http_code}\n' http://127.0.0.1:8080/ && flutter drive --driver=test_driver/integration_test.dart --target=integration_test/firestore_sync_transport_emulator_test.dart --device-id=emulator-5554"
