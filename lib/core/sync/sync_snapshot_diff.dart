@@ -5,8 +5,14 @@ import 'dart:convert';
 /// Cloud tombstones are never treated as missing live records.
 Map<String, Set<String>> localOnlySyncKeys(
   Map<String, String> localDocuments,
-  Map<String, String> cloudDocuments,
-) {
+  Map<String, String> cloudDocuments, {
+  bool cloudSnapshotIsComplete = true,
+}) {
+  // An incremental pull contains only recently changed cloud rows. Absence
+  // from that delta says nothing about whether a local row exists remotely.
+  // Only a complete first-pull snapshot can safely identify local-only rows.
+  if (!cloudSnapshotIsComplete) return <String, Set<String>>{};
+
   const collectionMap = <String, String>{
     'parties': 'parties', 'sales': 'sales', 'payments': 'payments',
     'inventory': 'inventory', 'daily_taxes': 'daily_taxes',

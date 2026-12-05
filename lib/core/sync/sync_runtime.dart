@@ -101,7 +101,11 @@ class SyncRuntime {
         // Export relational source-of-truth locally, then compare before any
         // destructive import. Conflicting same-ID records pause sync intact.
         final local = await store.exportBackupDocuments();
-        _startupSyncKeys = localOnlySyncKeys(local, remote.documents);
+        _startupSyncKeys = localOnlySyncKeys(
+          local,
+          remote.documents,
+          cloudSnapshotIsComplete: cursor.isEmpty,
+        );
         final merge = SafeTenantMerge.merge(local, remote.documents);
         if (!merge.safe) {
           _syncPausedReason =

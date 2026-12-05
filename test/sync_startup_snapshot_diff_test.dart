@@ -17,6 +17,22 @@ void main() {
     expect(keys.containsKey('cash_boxes'), isFalse);
   });
 
+  test('incremental pull never treats omitted local rows as cloud-missing', () {
+    final local = {
+      'sales': '[{"id":"S-1","amount":10},{"id":"S-2","amount":20}]',
+      'app_settings': '[{"key":"feeRate","value":"2"}]',
+    };
+    // The delta contains only one changed row; omitted rows are not absent
+    // from the tenant snapshot and must not be queued for upload.
+    final delta = {
+      'sales': '[{"id":"S-1","amount":10}]',
+    };
+    expect(
+      localOnlySyncKeys(local, delta, cloudSnapshotIsComplete: false),
+      isEmpty,
+    );
+  });
+
   test('startup sync does not resurrect cloud tombstones', () {
     final local = {'sales': '[{"id":"S-DELETED","amount":5}]'};
     final cloud = {'sales': '[{"id":"S-DELETED","deleted":true}]'};
