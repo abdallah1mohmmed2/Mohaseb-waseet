@@ -79,8 +79,12 @@ class FirestoreSyncPull {
         final collection = root.collection(entry.key);
         snapshot = await (cursorTimestamp == null
                 ? collection
-                : collection.where('serverReceivedAt',
-                    isGreaterThan: cursorTimestamp))
+                : collection.where(
+                    'serverReceivedAt',
+                    isGreaterThanOrEqualTo: Timestamp.fromDate(
+                      cursorTimestamp.toDate().subtract(const Duration(microseconds: 1)),
+                    ),
+                  ))
             .get(const GetOptions(source: Source.server));
         watch.stop();
         unawaited(FirebaseUsageMeter.instance.record(
