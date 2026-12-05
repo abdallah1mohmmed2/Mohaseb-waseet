@@ -308,15 +308,5 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -memory 2048 -cores 2 -no-snapshot -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
+          script: >-
             npx --yes firebase-tools@14.22.0 emulators:exec --only auth,firestore --project demo-mohaseb-waseet --config firebase.integration.json "echo \\\"Auth emulator HTTP response:\\\" && curl --retry 10 --retry-delay 1 --retry-connrefused --silent --show-error --output /dev/null --write-out \\\"HTTP %{http_code}\\\\n\\\" http://127.0.0.1:9099/ && echo \\\"Firestore emulator HTTP response:\\\" && curl --retry 10 --retry-delay 1 --retry-connrefused --silent --show-error --output /dev/null --write-out \\\"HTTP %{http_code}\\\\n\\\" http://127.0.0.1:8080/ && flutter drive --driver=test_driver/integration_test.dart --target=integration_test/firestore_sync_transport_emulator_test.dart --device-id=emulator-5554"
-
-            if [ "$test_status" -ne 0 ]; then
-              echo "::group::Android logcat diagnostics after native emulator test failure"
-              adb devices || true
-              adb reverse --list || true
-              adb logcat -d -t 6000 | grep -E -i "FATAL EXCEPTION|AndroidRuntime|FirebaseFirestore|Firestore|FirebaseAuth|gRPC|flutter|SIGSEGV|signal 11|E/.*(Firestore|Firebase|flutter)" | tail -n 160 || true
-              echo "::endgroup::"
-            fi
-
-            exit "$test_status"
